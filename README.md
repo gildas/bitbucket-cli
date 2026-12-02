@@ -679,6 +679,128 @@ You can list branches with the `bb branch list` command:
 bb branch list
 ```
 
+#### Branch Restrictions
+
+You can manage branch restrictions with the `bb branch restriction` command. Branch restrictions allow you to enforce rules on who can perform certain actions on specific branches.
+
+**List branch restrictions:**
+
+You can list all branch restrictions in a repository with the `bb branch restriction list` command:
+
+```bash
+bb branch restriction list
+```
+
+You can filter restrictions by kind with the `--kind` flag:
+
+```bash
+bb branch restriction list --kind push
+bb branch restriction list --kind delete
+```
+
+You can also sort and select specific columns:
+
+```bash
+bb branch restriction list --sort pattern --columns id,kind,pattern
+```
+
+**Get a specific branch restriction:**
+
+You can get details of a specific restriction with the `bb branch restriction get` command (aliases: `show`, `info`, `display`):
+
+```bash
+bb branch restriction get 123456
+bb branch restriction show 123456
+```
+
+You can display specific columns:
+
+```bash
+bb branch restriction get 123456 --columns id,kind,pattern,users,groups
+```
+
+**Create a branch restriction:**
+
+You can create a new branch restriction with the `bb branch restriction create` command (aliases: `add`, `new`):
+
+```bash
+# Create a restriction that prevents pushing to the master branch (glob pattern)
+bb branch restriction create --kind push --pattern master
+
+# Create a restriction using branching model (requires branch type)
+bb branch restriction create --kind push --branch-match-kind branching_model --branch-type production
+
+# Create a restriction and add users
+bb branch restriction create --kind push --pattern "release*" --users user1,user2 --groups Administrators
+```
+
+Supported restriction kinds include:
+
+- `push` - Prevent pushes to the branch
+- `delete` - Prevent branch deletion
+- `force` - Prevent force pushes
+- `restrict_merges` - Restrict who can merge pull requests
+- `require_approvals_to_merge` - Require PR approvals
+- `require_all_comments_resolved` - Require all comments to be resolved
+- `require_no_changes_requested` - Require no "changes requested" in reviews
+- `require_default_reviewer_approvals_to_merge` - Require default reviewer approvals
+- `enforce_merge_checks` - Enforce merge checks (CI/CD, etc.)
+- `reset_pullrequest_approvals_on_change` - Reset approvals when code changes
+- `smart_reset_pullrequest_approvals` - Smart reset of approvals
+
+**Update a branch restriction:**
+
+You can update users and groups in a branch restriction with the `bb branch restriction update` command (alias: `edit`):
+
+```bash
+# Add a user to a restriction
+bb branch restriction update 123456 --add-user john.doe
+
+# Remove a user from a restriction
+bb branch restriction update 123456 --remove-user jane.smith
+
+# Add multiple users at once
+bb branch restriction update 123456 --add-user user1 --add-user user2
+
+# Clear all users and add new ones
+bb branch restriction update 123456 --clear-users --add-user admin1 --add-user admin2
+
+# Add a group
+bb branch restriction update 123456 --add-group Administrators
+
+# Remove a group
+bb branch restriction update 123456 --remove-group read-only-users
+
+# Preview changes with dry-run before committing
+bb branch restriction update 123456 --remove-user user1 --dry-run
+```
+
+Users can be matched by:
+
+- Nickname (e.g., `john.doe`)
+- Full name (e.g., `John Doe`)
+- UUID/ID
+
+Groups can be matched by:
+
+- Group name (e.g., `Administrators`)
+- Group slug (e.g., `admin-group`)
+
+**Delete a branch restriction:**
+
+You can delete one or more branch restrictions with the `bb branch restriction delete` command (aliases: `remove`, `rm`):
+
+```bash
+# Delete a single restriction
+bb branch restriction delete 123456
+
+# Delete multiple restrictions
+bb branch restriction delete 123456 654321
+
+# Delete with confirmation
+bb branch restriction delete 123456 --dry-run
+```
+
 ### Commits
 
 You can list commits with the `bb commit list` command:
