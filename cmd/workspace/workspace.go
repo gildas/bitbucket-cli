@@ -135,9 +135,11 @@ func GetWorkspaceName(context context.Context, cmd *cobra.Command) (workspaceNam
 	}
 
 	log.Debugf("Checking git configuration")
-	if remote, err := remote.GetRemote(context, cmd); err == nil {
-		log.Debugf("Workspace name found in git config: %s, from remote: %s", remote.WorkspaceName(), remote.URL)
-		return remote.WorkspaceName(), nil
+	if gitRemote, err := remote.GetRemote(context, cmd); err == nil {
+		log.Debugf("Workspace name found in git config: %s, from remote: %s", gitRemote.WorkspaceName(), gitRemote.URL)
+		return gitRemote.WorkspaceName(), nil
+	} else if remote.HasGitRemoteFlag(cmd) { // the user asked for a specific remote, we should not fall back to the profile
+		return "", err
 	}
 
 	if profile, err := profile.GetProfileFromCommand(cmd.Context(), cmd); err == nil {

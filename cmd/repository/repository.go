@@ -254,8 +254,12 @@ func GetRepositoryName(context context.Context, cmd *cobra.Command) (repositoryN
 	}
 
 	log.Debugf("Checking git configuration")
-	if remote, err := remote.GetRemote(context, cmd); err == nil {
-		return remote.RepositoryName(), nil
+	gitRemote, err := remote.GetRemote(context, cmd)
+	if err == nil {
+		return gitRemote.RepositoryName(), nil
+	}
+	if remote.HasGitRemoteFlag(cmd) { // the user asked for a specific remote, we should not hide why it failed
+		return "", err
 	}
 	return "", errors.ArgumentMissing.With("repository")
 }

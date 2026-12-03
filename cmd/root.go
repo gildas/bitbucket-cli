@@ -19,6 +19,7 @@ import (
 	"github.com/gildas/bitbucket-cli/cmd/profile"
 	"github.com/gildas/bitbucket-cli/cmd/project"
 	"github.com/gildas/bitbucket-cli/cmd/pullrequest"
+	"github.com/gildas/bitbucket-cli/cmd/remote"
 	"github.com/gildas/bitbucket-cli/cmd/repository"
 	sshkey "github.com/gildas/bitbucket-cli/cmd/ssh-key"
 	"github.com/gildas/bitbucket-cli/cmd/tag"
@@ -35,6 +36,7 @@ type RootOptions struct {
 	LogDestination string          `mapstructure:"-"`
 	ProfileName    string          `mapstructure:"-"`
 	Repository     string          `mapstructure:"-"`
+	GitRemote      string          `mapstructure:"-"`
 	Workspace      *flags.EnumFlag `mapstructure:"-"`
 	OutputFormat   flags.EnumFlag  `mapstructure:"-"`
 	DryRun         bool            `mapstructure:"-"`
@@ -78,6 +80,7 @@ func init() {
 	RootCmd.PersistentFlags().StringVarP(&CmdOptions.ProfileName, "profile", "p", core.GetEnvAsString("BB_PROFILE", ""), "Profile to use. Overrides the default profile")
 	RootCmd.PersistentFlags().Var(CmdOptions.Workspace, "workspace", "Workspace to use. Overrides the default workspace of the profile. \nBy default, the workspace is determined from the git or profile configuration")
 	RootCmd.PersistentFlags().StringVar(&CmdOptions.Repository, "repository", "", "Repository to use. Overrides the default repository of the profile. \nBy default, the repository is determined from the git configuration")
+	RootCmd.PersistentFlags().StringVar(&CmdOptions.GitRemote, "git-remote", "", "Git remote to get the repository and workspace from. \nBy default, the \"origin\" remote is used, then the first Bitbucket remote. \nIgnored when --repository is given")
 	RootCmd.PersistentFlags().StringVarP(&CmdOptions.LogDestination, "log", "l", "", "Log destination (stdout, stderr, file, none), overrides LOG_DESTINATION environment variable")
 	RootCmd.PersistentFlags().BoolVar(&CmdOptions.DryRun, "dry-run", false, "Dry run, the command will not modify anything but tell what it would do. \nAlso known as --noop or --whatif")
 	RootCmd.PersistentFlags().BoolVar(&CmdOptions.DryRun, "noop", false, "Dry run, the command will not modify anything but tell what it would do. \nAlso known as --dry-run or --whatif")
@@ -94,6 +97,7 @@ func init() {
 	_ = RootCmd.RegisterFlagCompletionFunc("profile", profile.ValidProfileNames)
 	_ = RootCmd.RegisterFlagCompletionFunc(CmdOptions.OutputFormat.CompletionFunc("output"))
 	_ = RootCmd.RegisterFlagCompletionFunc(CmdOptions.Workspace.CompletionFunc("workspace"))
+	_ = RootCmd.RegisterFlagCompletionFunc("git-remote", remote.ValidRemoteNames)
 
 	RootCmd.AddCommand(artifact.Command)
 	RootCmd.AddCommand(profile.Command)
