@@ -29,7 +29,7 @@ type User struct {
 	AccountStatus string       `json:"account_status,omitempty" mapstructure:"account_status"`
 }
 
-var UserCache = common.NewCache[User]()
+var UserCache = common.NewCache[User]("users")
 
 // Command represents this folder's command
 var Command = &cobra.Command{
