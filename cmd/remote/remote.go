@@ -31,7 +31,9 @@ func GetRemoteFromGitConfig(context context.Context, name string) (remote *Remot
 //
 // - If the name is empty, it gets the first bitbucket remote in the reader
 //
-// - If the remote URL does not point to a Bitbucket host, it returns an error
+// - If the remote does not exist, it returns an errors.NotFound error
+//
+// - If the remote URL does not point to a Bitbucket host, it returns an errors.ArgumentInvalid error
 func GetRemoteFromReader(context context.Context, reader io.Reader, name string) (remote *Remote, err error) {
 	if len(name) == 0 {
 		sections, err := common.GetGitSectionsMatching(context, reader, regexp.MustCompile("remote \".*\""))
@@ -53,7 +55,9 @@ func GetRemoteFromReader(context context.Context, reader io.Reader, name string)
 		return nil, errors.NotFound.With("remote", "any")
 	}
 	section, err := common.GetGitSection(context, reader, "remote \""+name+"\"")
-	if err != nil {
+	if errors.Is(err, errors.NotFound) {
+		return nil, errors.NotFound.With("remote", name)
+	} else if err != nil {
 		return nil, err
 	}
 	url := section.Key("url").String()
