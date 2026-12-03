@@ -529,6 +529,12 @@ You can update a group with the `bb group update` command:
 bb group update developers --name "Core Developers" --permission admin
 ```
 
+You can delete one or more groups with the `bb group delete` command:
+
+```bash
+bb group delete developers testers
+```
+
 Groups are identified by their slug, which Bitbucket builds from the group's name by converting spaces to dashes and lowercasing the text.
 
 ### Projects
