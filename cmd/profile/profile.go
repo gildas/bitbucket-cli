@@ -1,6 +1,7 @@
 package profile
 
 import (
+	"bytes"
 	"context"
 	"encoding/csv"
 	"encoding/json"
@@ -469,7 +470,11 @@ func (profile Profile) PrintYAML(context context.Context, cmd *cobra.Command, pa
 	if err != nil {
 		return errors.JSONMarshalError.Wrap(err)
 	}
-	fmt.Println(string(data))
+	// yaml.Marshal already ends the document with a newline
+	fmt.Print(string(data))
+	if !bytes.HasSuffix(data, []byte("\n")) {
+		fmt.Println()
+	}
 	return nil
 }
 
