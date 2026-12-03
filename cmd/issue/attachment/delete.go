@@ -19,7 +19,7 @@ var deleteCmd = &cobra.Command{
 	Short:             "delete issue attachments by their <path>.",
 	Args:              cobra.MinimumNArgs(1),
 	ValidArgsFunction: deleteValidArgs,
-	RunE:              deleteProcess,
+	RunE:              common.WithExpandedArgs(deleteProcess),
 }
 
 var deleteOptions struct {
@@ -36,10 +36,7 @@ func init() {
 }
 
 func deleteValidArgs(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-	if len(args) != 0 {
-		return nil, cobra.ShellCompDirectiveNoFileComp
-	}
-
+	// Several arguments can be given, FilterValidArgs removes the ones already given
 	attachmentNames, err := GetAttachmentNames(cmd.Context(), cmd, deleteOptions.IssueID.Value)
 	if err != nil {
 		cobra.CompErrorln(err.Error())
@@ -73,9 +70,9 @@ func deleteProcess(cmd *cobra.Command, args []string) error {
 			if err != nil {
 				if profile.ShouldStopOnError(cmd) {
 					return errors.Join(errors.Errorf("Failed to delete issue attachment %s", attachmentID), err)
-				} else {
-					merr.Append(err)
 				}
+				merr.Append(err)
+				continue
 			}
 			log.Infof("Issue attachment %s deleted", attachmentID)
 		}

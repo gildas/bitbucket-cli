@@ -18,7 +18,7 @@ var deleteCmd = &cobra.Command{
 	Args:              cobra.MinimumNArgs(1),
 	ValidArgsFunction: deleteValidArgs,
 	PreRunE:           disableUnsupportedFlags,
-	RunE:              deleteProcess,
+	RunE:              common.WithExpandedArgs(deleteProcess),
 }
 
 func init() {

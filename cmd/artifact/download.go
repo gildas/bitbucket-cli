@@ -18,7 +18,7 @@ var downloadCmd = &cobra.Command{
 	Short:             "download artifacts by their <filename>.",
 	ValidArgsFunction: downloadValidArgs,
 	Args:              cobra.MinimumNArgs(1),
-	RunE:              getProcess,
+	RunE:              common.WithExpandedArgs(getProcess),
 }
 
 var downloadOptions struct {

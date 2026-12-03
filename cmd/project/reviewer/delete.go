@@ -20,7 +20,7 @@ var deleteCmd = &cobra.Command{
 	ValidArgsFunction: deleteValidArgs,
 	Args:              cobra.MinimumNArgs(1),
 	PreRunE:           disableUnsupportedFlags,
-	RunE:              deleteProcess,
+	RunE:              common.WithExpandedArgs(deleteProcess),
 }
 
 var deleteOptions struct {
@@ -37,15 +37,12 @@ func init() {
 }
 
 func deleteValidArgs(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-	if len(args) != 0 {
-		return nil, cobra.ShellCompDirectiveNoFileComp
-	}
-
+	// Several arguments can be given, FilterValidArgs removes the ones already given
 	userIDs, err := GetReviewerUserIDs(cmd.Context(), cmd, deleteOptions.Project.Value)
 	if err != nil {
 		return []string{}, cobra.ShellCompDirectiveNoFileComp
 	}
-	return userIDs, cobra.ShellCompDirectiveNoFileComp
+	return common.FilterValidArgs(userIDs, args, toComplete), cobra.ShellCompDirectiveNoFileComp
 }
 
 func deleteProcess(cmd *cobra.Command, args []string) error {
@@ -78,9 +75,9 @@ func deleteProcess(cmd *cobra.Command, args []string) error {
 			if err != nil {
 				if profile.ShouldStopOnError(cmd) {
 					return errors.Join(errors.Errorf("Failed to delete default reviewer %s", userID), err)
-				} else {
-					merr.Append(err)
 				}
+				merr.Append(err)
+				continue
 			}
 			log.Infof("Default reviewer %s deleted", userID)
 		}

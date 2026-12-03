@@ -18,7 +18,7 @@ var deleteCmd = &cobra.Command{
 	Short:             "delete artifacts by their <filename>.",
 	ValidArgsFunction: deleteValidArgs,
 	Args:              cobra.MinimumNArgs(1),
-	RunE:              deleteProcess,
+	RunE:              common.WithExpandedArgs(deleteProcess),
 }
 
 func init() {
@@ -26,9 +26,7 @@ func init() {
 }
 
 func deleteValidArgs(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-	if len(args) != 0 {
-		return nil, cobra.ShellCompDirectiveNoFileComp
-	}
+	// Several arguments can be given, FilterValidArgs removes the ones already given
 	names, err := GetArtifactNames(cmd.Context(), cmd)
 	if err != nil {
 		cobra.CompErrorln(err.Error())
@@ -57,9 +55,9 @@ func deleteProcess(cmd *cobra.Command, args []string) error {
 			if err != nil {
 				if profile.ShouldStopOnError(cmd) {
 					return errors.Join(errors.Errorf("Failed to delete artifact %s", artifactName), err)
-				} else {
-					merr.Append(err)
 				}
+				merr.Append(err)
+				continue
 			}
 			log.Infof("Artifact %s deleted", artifactName)
 		}

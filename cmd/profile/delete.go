@@ -17,7 +17,7 @@ var deleteCmd = &cobra.Command{
 	Args:              cobra.ArbitraryArgs,
 	ValidArgsFunction: ValidProfileNames,
 	PreRunE:           disableUnsupportedFlags,
-	RunE:              deleteProcess,
+	RunE:              common.WithExpandedArgs(deleteProcess),
 }
 
 var deleteOptions struct {

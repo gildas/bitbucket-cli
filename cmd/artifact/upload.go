@@ -17,7 +17,7 @@ var uploadCmd = &cobra.Command{
 	Aliases: []string{"add", "create"},
 	Short:   "upload artifacts",
 	Args:    cobra.MinimumNArgs(1),
-	RunE:    uploadProcess,
+	RunE:    common.WithExpandedArgs(uploadProcess),
 }
 
 var uploadOptions struct {

@@ -20,7 +20,7 @@ var deleteCmd = &cobra.Command{
 	Short:             "delete branch restrictions by their <restriction-id>.",
 	Args:              cobra.MinimumNArgs(1),
 	ValidArgsFunction: deleteValidArgs,
-	RunE:              deleteProcess,
+	RunE:              common.WithExpandedArgs(deleteProcess),
 }
 
 func init() {
@@ -28,17 +28,14 @@ func init() {
 }
 
 func deleteValidArgs(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-	if len(args) != 0 {
-		return nil, cobra.ShellCompDirectiveNoFileComp
-	}
-
+	// Several arguments can be given, FilterValidArgs removes the ones already given
 	restrictions, err := GetRestrictions(cmd.Context(), cmd)
 	if err != nil {
 		cobra.CompErrorln(err.Error())
 		return []string{}, cobra.ShellCompDirectiveNoFileComp
 	}
 	ids := core.Map(restrictions, func(restriction Restriction) string { return strconv.FormatUint(restriction.ID, 10) })
-	return ids, cobra.ShellCompDirectiveNoFileComp
+	return common.FilterValidArgs(ids, args, toComplete), cobra.ShellCompDirectiveNoFileComp
 }
 
 func deleteProcess(cmd *cobra.Command, args []string) error {
@@ -61,9 +58,9 @@ func deleteProcess(cmd *cobra.Command, args []string) error {
 			if err != nil {
 				if prof.ShouldStopOnError(cmd) {
 					return errors.Join(errors.Errorf("Failed to delete branch restriction %s", restrictionID), err)
-				} else {
-					merr.Append(err)
 				}
+				merr.Append(err)
+				continue
 			}
 			log.Infof("Branch restriction %s deleted", restrictionID)
 		}
