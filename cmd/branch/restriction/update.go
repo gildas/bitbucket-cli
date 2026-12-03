@@ -42,18 +42,20 @@ func init() {
 
 	updateOptions.AddUsers = flags.NewEnumSliceFlagWithAllAllowedAndFunc(updateCmd, GetUserNicknames)
 	updateOptions.RemoveUsers = flags.NewEnumSliceFlagWithAllAllowedAndFunc(updateCmd, GetUserNicknames)
-	updateOptions.AddGroups = flags.NewEnumSliceFlag()
-	updateOptions.RemoveGroups = flags.NewEnumSliceFlag()
+	updateOptions.AddGroups = flags.NewEnumSliceFlagWithFunc(updateCmd, group.GetGroupSlugs)
+	updateOptions.RemoveGroups = flags.NewEnumSliceFlagWithFunc(updateCmd, group.GetGroupSlugs)
 
 	updateCmd.Flags().Var(updateOptions.AddUsers, "add-user", "User(s) to add to the restriction. Can be specified multiple times, or as a comma-separated list. Can be the user Account ID, UUID, name, or nickname.")
 	updateCmd.Flags().Var(updateOptions.RemoveUsers, "remove-user", "User(s) to remove from the restriction. Can be specified multiple times, or as a comma-separated list. Can be the user Account ID, UUID, name, or nickname.")
 	updateCmd.Flags().BoolVar(&updateOptions.ClearUsers, "clear-users", false, "Remove all users from the restriction")
-	updateCmd.Flags().Var(updateOptions.AddGroups, "add-group", "Group(s) to add to the restriction. Can be specified multiple times, or as a comma-separated list. Can be the group name or slug.")
-	updateCmd.Flags().Var(updateOptions.RemoveGroups, "remove-group", "Group(s) to remove from the restriction. Can be specified multiple times, or as a comma-separated list. Can be the group name or slug.")
+	updateCmd.Flags().Var(updateOptions.AddGroups, "add-group", "Group(s) to add to the restriction. Can be specified multiple times, or as a comma-separated list of group slugs.")
+	updateCmd.Flags().Var(updateOptions.RemoveGroups, "remove-group", "Group(s) to remove from the restriction. Can be specified multiple times, or as a comma-separated list of group slugs.")
 	updateCmd.Flags().BoolVar(&updateOptions.ClearGroups, "clear-groups", false, "Remove all groups from the restriction")
 
 	_ = updateCmd.RegisterFlagCompletionFunc(updateOptions.AddUsers.CompletionFunc("add-user"))
 	_ = updateCmd.RegisterFlagCompletionFunc(updateOptions.RemoveUsers.CompletionFunc("remove-user"))
+	_ = updateCmd.RegisterFlagCompletionFunc(updateOptions.AddGroups.CompletionFunc("add-group"))
+	_ = updateCmd.RegisterFlagCompletionFunc(updateOptions.RemoveGroups.CompletionFunc("remove-group"))
 }
 
 func updateValidArgs(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {

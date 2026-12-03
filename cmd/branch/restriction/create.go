@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/gildas/bitbucket-cli/cmd/common"
+	"github.com/gildas/bitbucket-cli/cmd/group"
 	"github.com/gildas/bitbucket-cli/cmd/profile"
 	"github.com/gildas/bitbucket-cli/cmd/repository"
 	"github.com/gildas/go-errors"
@@ -27,7 +28,7 @@ var createOptions struct {
 	BranchMatchKind *flags.EnumFlag
 	BranchType      *flags.EnumFlag
 	Users           []string
-	Groups          []string
+	Groups          *flags.EnumSliceFlag
 	Exempt          bool
 }
 
@@ -42,13 +43,15 @@ func init() {
 	createCmd.Flags().Var(createOptions.BranchType, "branch-type", "Branch type (for branching model matching)")
 	createCmd.Flags().Var(createOptions.BranchMatchKind, "branch-match-kind", "How to match branches: glob or branching_model")
 	createCmd.Flags().StringSliceVar(&createOptions.Users, "users", []string{}, "User nicknames to exempt from the restriction")
-	createCmd.Flags().StringSliceVar(&createOptions.Groups, "groups", []string{}, "Group slugs to exempt from the restriction")
+	createOptions.Groups = flags.NewEnumSliceFlagWithFunc(createCmd, group.GetGroupSlugs)
+	createCmd.Flags().Var(createOptions.Groups, "groups", "Group slugs to exempt from the restriction. Can be specified multiple times, or as a comma-separated list")
 
 	_ = createCmd.MarkFlagRequired("kind")
 
 	_ = createCmd.RegisterFlagCompletionFunc(createOptions.Kind.CompletionFunc("kind"))
 	_ = createCmd.RegisterFlagCompletionFunc(createOptions.BranchMatchKind.CompletionFunc("branch-match-kind"))
 	_ = createCmd.RegisterFlagCompletionFunc(createOptions.BranchType.CompletionFunc("branch-type"))
+	_ = createCmd.RegisterFlagCompletionFunc(createOptions.Groups.CompletionFunc("groups"))
 }
 
 func createProcess(cmd *cobra.Command, args []string) error {
@@ -93,8 +96,12 @@ func createProcess(cmd *cobra.Command, args []string) error {
 	}
 
 	// Add groups if provided (for push and restrict_merges restrictions)
-	if len(createOptions.Groups) > 0 || (createOptions.Kind.Value == "push" || createOptions.Kind.Value == "restrict_merges") {
-		restrictionReq["groups"] = createOptions.Groups
+	if len(createOptions.Groups.Values) > 0 || (createOptions.Kind.Value == "push" || createOptions.Kind.Value == "restrict_merges") {
+		groups := createOptions.Groups.Values
+		if groups == nil {
+			groups = []string{}
+		}
+		restrictionReq["groups"] = groups
 	}
 
 	log.Record("payload", restrictionReq).Infof("Creating branch restriction with kind=%s", createOptions.Kind.Value)
