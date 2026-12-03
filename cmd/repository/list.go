@@ -8,7 +8,6 @@ import (
 	"github.com/gildas/bitbucket-cli/cmd/common"
 	"github.com/gildas/bitbucket-cli/cmd/profile"
 	"github.com/gildas/go-core"
-	"github.com/gildas/go-errors"
 	"github.com/gildas/go-flags"
 	"github.com/gildas/go-logger"
 	"github.com/spf13/cobra"
@@ -39,7 +38,7 @@ var listOptions struct {
 func init() {
 	Command.AddCommand(listCmd)
 
-	listOptions.Role = flags.NewEnumFlag("all", "+owner", "admin", "contributor", "member")
+	listOptions.Role = flags.NewEnumFlag("+all", "owner", "admin", "contributor", "member")
 	listOptions.Columns = flags.NewEnumSliceFlagWithAllAllowed(columns.Columns()...)
 	listOptions.SortBy = flags.NewEnumFlag(columns.Sorters()...)
 	listCmd.Flags().Var(listOptions.Role, "role", "Role of the user in the repository (all, owner, admin, contributor, member), Default: owner")
@@ -61,47 +60,36 @@ func init() {
 
 func listProcess(cmd *cobra.Command, args []string) (err error) {
 	log := logger.Must(logger.FromContext(cmd.Context())).Child(cmd.Parent().Name(), "list")
-
 	query := url.Values{}
-	wantFilter := cmd.Flags().Changed("role") || cmd.Flags().Changed("workspace") ||
-		cmd.Flags().Changed("has-issues") || cmd.Flags().Changed("has-wiki") ||
-		cmd.Flags().Changed("is-private") || cmd.Flags().Changed("language") ||
-		cmd.Flags().Changed("main-branch") || cmd.Flags().Changed("project") ||
-		cmd.Flags().Changed("project-key")
+	filters := []string{}
 
-	if wantFilter {
-		if listOptions.Role.Value == "all" {
-			return errors.Errorf("You must specify one role when using filter flags (--project, --project-key, --main-branch, --language, --has-issues, --has-wiki, --is-private, --workspace)")
-		}
+	if listOptions.Role.Value != "all" {
 		query.Add("role", listOptions.Role.Value)
-		var filters []string
+	}
 
-		if cmd.Flags().Changed("has-issues") {
-			filters = append(filters, fmt.Sprintf("has_issues=%t", listOptions.HasIssues))
-		}
-		if cmd.Flags().Changed("has-wiki") {
-			filters = append(filters, fmt.Sprintf("has_wiki=%t", listOptions.HasWiki))
-		}
-		if cmd.Flags().Changed("is-private") {
-			filters = append(filters, fmt.Sprintf("is_private=%t", listOptions.IsPrivate))
-		}
-		if cmd.Flags().Changed("language") && len(listOptions.Language) > 0 {
-			filters = append(filters, fmt.Sprintf("language=\"%s\"", listOptions.Language))
-		}
-		if cmd.Flags().Changed("main-branch") && len(listOptions.MainBranch) > 0 {
-			filters = append(filters, fmt.Sprintf("mainbranch.name=\"%s\"", listOptions.MainBranch))
-		}
-		if cmd.Flags().Changed("project-key") && len(listOptions.ProjectKey) > 0 {
-			filters = append(filters, fmt.Sprintf("project.key=\"%s\"", listOptions.ProjectKey))
-		}
-		if cmd.Flags().Changed("project") && len(listOptions.Project) > 0 {
-			filters = append(filters, fmt.Sprintf("project.name=\"%s\"", listOptions.Project))
-		}
-		if len(filters) > 0 {
-			query.Add("q", strings.Join(filters, " AND "))
-		}
-	} else if listOptions.Role.Value != "all" {
-		query.Add("role", listOptions.Role.Value)
+	if cmd.Flags().Changed("has-issues") {
+		filters = append(filters, fmt.Sprintf("has_issues=%t", listOptions.HasIssues))
+	}
+	if cmd.Flags().Changed("has-wiki") {
+		filters = append(filters, fmt.Sprintf("has_wiki=%t", listOptions.HasWiki))
+	}
+	if cmd.Flags().Changed("is-private") {
+		filters = append(filters, fmt.Sprintf("is_private=%t", listOptions.IsPrivate))
+	}
+	if cmd.Flags().Changed("language") && len(listOptions.Language) > 0 {
+		filters = append(filters, fmt.Sprintf("language=\"%s\"", listOptions.Language))
+	}
+	if cmd.Flags().Changed("main-branch") && len(listOptions.MainBranch) > 0 {
+		filters = append(filters, fmt.Sprintf("mainbranch.name=\"%s\"", listOptions.MainBranch))
+	}
+	if cmd.Flags().Changed("project-key") && len(listOptions.ProjectKey) > 0 {
+		filters = append(filters, fmt.Sprintf("project.key=\"%s\"", listOptions.ProjectKey))
+	}
+	if cmd.Flags().Changed("project") && len(listOptions.Project) > 0 {
+		filters = append(filters, fmt.Sprintf("project.name=\"%s\"", listOptions.Project))
+	}
+	if len(filters) > 0 {
+		query.Add("q", strings.Join(filters, " AND "))
 	}
 
 	log.Infof("Listing all repositories with role %s", listOptions.Role)
