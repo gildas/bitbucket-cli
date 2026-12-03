@@ -13,6 +13,7 @@ import (
 	"github.com/gildas/bitbucket-cli/cmd/common"
 	"github.com/gildas/bitbucket-cli/cmd/component"
 	"github.com/gildas/bitbucket-cli/cmd/gpg-key"
+	"github.com/gildas/bitbucket-cli/cmd/group"
 	"github.com/gildas/bitbucket-cli/cmd/issue"
 	"github.com/gildas/bitbucket-cli/cmd/pipeline"
 	"github.com/gildas/bitbucket-cli/cmd/profile"
@@ -108,6 +109,7 @@ func init() {
 	RootCmd.AddCommand(user.Command)
 	RootCmd.AddCommand(workspace.Command)
 	RootCmd.AddCommand(gpgkey.Command)
+	RootCmd.AddCommand(group.Command)
 	RootCmd.AddCommand(sshkey.Command)
 	RootCmd.AddCommand(cache.Command)
 
