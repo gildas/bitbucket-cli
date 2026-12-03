@@ -5,7 +5,6 @@ import (
 
 	"github.com/gildas/bitbucket-cli/cmd/common"
 	"github.com/gildas/bitbucket-cli/cmd/profile"
-	"github.com/gildas/bitbucket-cli/cmd/workspace"
 	"github.com/gildas/go-errors"
 	"github.com/gildas/go-flags"
 	"github.com/gildas/go-logger"
@@ -15,7 +14,7 @@ import (
 var getCmd = &cobra.Command{
 	Use:               "get [flags] <group-slug>",
 	Aliases:           []string{"show", "info", "display"},
-	Short:             "get a group by its <group-slug>.",
+	Short:             "get a group by its <group-slug>. With the --members flag, it will display the members of the group.",
 	Args:              cobra.ExactArgs(1),
 	ValidArgsFunction: getValidArgs,
 	PreRunE:           disableUnsupportedFlags,
@@ -23,7 +22,8 @@ var getCmd = &cobra.Command{
 }
 
 var getOptions struct {
-	Columns *flags.EnumSliceFlag
+	Columns     *flags.EnumSliceFlag
+	WithMembers bool
 }
 
 func init() {
@@ -31,6 +31,8 @@ func init() {
 
 	getOptions.Columns = flags.NewEnumSliceFlag(columns.Columns()...)
 	getCmd.Flags().Var(getOptions.Columns, "columns", "Comma-separated list of columns to display")
+	getCmd.Flags().BoolVar(&getOptions.WithMembers, "members", false, "List the group members")
+	getCmd.MarkFlagsMutuallyExclusive("columns", "members")
 	_ = getCmd.RegisterFlagCompletionFunc(getOptions.Columns.CompletionFunc("columns"))
 	getCmd.SetHelpFunc(hideUnsupportedFlags)
 }
@@ -56,7 +58,7 @@ func getProcess(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	workspace, err := workspace.GetWorkspaceName(cmd.Context(), cmd)
+	workspace, err := getWorkspaceSlug(cmd.Context(), cmd)
 	if err != nil {
 		return err
 	}
@@ -69,6 +71,13 @@ func getProcess(cmd *cobra.Command, args []string) error {
 	group, err := GetGroup(log.ToContext(cmd.Context()), cmd, workspace, args[0])
 	if err != nil {
 		return errors.Join(errors.Errorf("Failed to get group %s", args[0]), err)
+	}
+	if getOptions.WithMembers {
+		if len(group.Members) == 0 {
+			log.Infof("No member found in group %s", group.Slug)
+			return nil
+		}
+		return profile.Print(cmd.Context(), cmd, Members(group.Members))
 	}
 	return profile.Print(cmd.Context(), cmd, *group)
 }

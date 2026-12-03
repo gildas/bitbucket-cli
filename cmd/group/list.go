@@ -5,7 +5,6 @@ import (
 
 	"github.com/gildas/bitbucket-cli/cmd/common"
 	"github.com/gildas/bitbucket-cli/cmd/profile"
-	"github.com/gildas/bitbucket-cli/cmd/workspace"
 	"github.com/gildas/go-core"
 	"github.com/gildas/go-errors"
 	"github.com/gildas/go-flags"
@@ -46,7 +45,7 @@ func listProcess(cmd *cobra.Command, args []string) (err error) {
 		return err
 	}
 
-	workspace, err := workspace.GetWorkspaceName(cmd.Context(), cmd)
+	workspace, err := getWorkspaceSlug(cmd.Context(), cmd)
 	if err != nil {
 		return err
 	}

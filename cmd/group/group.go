@@ -3,6 +3,7 @@ package group
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/gildas/bitbucket-cli/cmd/common"
@@ -130,13 +131,35 @@ func (group Group) String() string {
 	return group.Name
 }
 
+// getWorkspaceSlug gets the workspace slug from the command (flag, git config, or profile)
+//
+// The 1.0 API only supports lower case workspace slugs.
+func getWorkspaceSlug(context context.Context, cmd *cobra.Command) (string, error) {
+	workspaceName, err := workspace.GetWorkspaceName(context, cmd)
+	if err != nil {
+		return "", err
+	}
+	return strings.ToLower(workspaceName), nil
+}
+
 // GetGroups gets the groups of the given workspace
+//
+// The groups are cached in GroupsCache.
+//
+// The workspace slug is converted to lower case as the 1.0 API only supports lower case workspace slugs.
 func GetGroups(context context.Context, cmd *cobra.Command, workspaceSlug string) (groups []Group, err error) {
-	log := logger.Must(logger.FromContext(context)).Child("group", "list")
+	workspaceSlug = strings.ToLower(workspaceSlug)
+	log := logger.Must(logger.FromContext(context)).Child("group", "list", "workspace", workspaceSlug)
 
 	profile, err := profile.GetProfileFromCommand(context, cmd)
 	if err != nil {
 		return nil, err
+	}
+
+	cacheKey := groupCacheKey(profile.Name, workspaceSlug)
+	if cached, err := GroupsCache.Get(cacheKey); err == nil {
+		log.Debugf("Groups of workspace %s found in cache", workspaceSlug)
+		return slices.Clone(*cached), nil // the cached slice must not be modified by the callers
 	}
 
 	// The 1.0 API is not paginated, it returns an array of groups
@@ -146,7 +169,47 @@ func GetGroups(context context.Context, cmd *cobra.Command, workspaceSlug string
 		fmt.Sprintf("/1.0/groups/%s/", workspaceSlug),
 		&groups,
 	)
-	return
+	if err != nil {
+		return nil, err
+	}
+	_ = GroupsCache.Set(Groups(groups), cacheKey)
+	return groups, nil
+}
+
+// updateCachedGroup adds or replaces the group identified by slug in the cached groups of a workspace
+//
+// If the groups of the workspace are not cached, nothing happens, the next GetGroups will fetch them all.
+//
+// If the given group has no members or owner (the 1.0 API does not always return them), the cached ones are kept.
+func updateCachedGroup(context context.Context, cmd *cobra.Command, workspaceSlug, slug string, group Group) {
+	log := logger.Must(logger.FromContext(context)).Child("group", "cache", "workspace", workspaceSlug)
+
+	profile, err := profile.GetProfileFromCommand(context, cmd)
+	if err != nil {
+		return
+	}
+	cacheKey := groupCacheKey(profile.Name, workspaceSlug)
+	cached, err := GroupsCache.Get(cacheKey)
+	if err != nil {
+		return
+	}
+	groups := slices.Clone(*cached) // the cached slice must not be modified in place
+	for index, cachedGroup := range groups {
+		if strings.EqualFold(cachedGroup.Slug, slug) {
+			if len(group.Members) == 0 {
+				group.Members = cachedGroup.Members
+			}
+			if group.Owner == nil {
+				group.Owner = cachedGroup.Owner
+			}
+			groups[index] = group
+			log.Debugf("Updating group %s in cache", group.Slug)
+			_ = GroupsCache.Set(groups, cacheKey)
+			return
+		}
+	}
+	log.Debugf("Adding group %s to cache", group.Slug)
+	_ = GroupsCache.Set(append(groups, group), cacheKey)
 }
 
 // GetGroup gets a group by its slug or name from the given workspace
@@ -171,7 +234,7 @@ func GetGroup(context context.Context, cmd *cobra.Command, workspaceSlug, groupS
 func GetGroupSlugs(context context.Context, cmd *cobra.Command, args []string, toComplete string) (slugs []string, err error) {
 	log := logger.Must(logger.FromContext(context)).Child("group", "slugs")
 
-	workspace, err := workspace.GetWorkspaceName(context, cmd)
+	workspace, err := getWorkspaceSlug(context, cmd)
 	if err != nil {
 		log.Warnf("No workspace given")
 		return

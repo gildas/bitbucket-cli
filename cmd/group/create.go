@@ -5,7 +5,6 @@ import (
 
 	"github.com/gildas/bitbucket-cli/cmd/common"
 	"github.com/gildas/bitbucket-cli/cmd/profile"
-	"github.com/gildas/bitbucket-cli/cmd/workspace"
 	"github.com/gildas/go-errors"
 	"github.com/gildas/go-flags"
 	"github.com/gildas/go-logger"
@@ -47,7 +46,7 @@ func createProcess(cmd *cobra.Command, args []string) (err error) {
 		return err
 	}
 
-	workspace, err := workspace.GetWorkspaceName(cmd.Context(), cmd)
+	workspace, err := getWorkspaceSlug(cmd.Context(), cmd)
 	if err != nil {
 		return err
 	}
@@ -87,8 +86,10 @@ func createProcess(cmd *cobra.Command, args []string) (err error) {
 			&group,
 		)
 		if err != nil {
+			updateCachedGroup(log.ToContext(cmd.Context()), cmd, workspace, group.Slug, group)
 			return errors.Join(errors.Errorf("Group %s was created, but failed to set its permission or auto-add", group.Slug), err)
 		}
 	}
+	updateCachedGroup(log.ToContext(cmd.Context()), cmd, workspace, group.Slug, group)
 	return profile.Print(cmd.Context(), cmd, group)
 }
