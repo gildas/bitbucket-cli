@@ -382,7 +382,8 @@ func (profile *Profile) CodeGrantCallback(resultchan chan error) http.Handler {
 func (profile *Profile) authorize(ctx context.Context) (authorization string, err error) {
 	log := logger.Must(logger.FromContext(ctx)).Child("profile", "authorize")
 
-	if err := profile.loadAccessToken(ctx); err == nil {
+	// loadAccessToken does not fail when no token is found (e.g. after "bb cache clear"), so we check we have a token
+	if err := profile.loadAccessToken(ctx); err == nil && profile.token != nil {
 		if !profile.isTokenExpired() {
 			log.Infof("Using access token for profile %s", profile.Name)
 			log.Debugf("Token expires on %s in %s", profile.token.GetExpiresOn().Format(time.RFC3339), profile.token.GetExpiresIn())
