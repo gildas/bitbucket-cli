@@ -413,13 +413,22 @@ func (profile Profile) String() string {
 	return profile.Name
 }
 
+// GetOutputFormat gets the output format to use for the given command
+//
+// The --output flag overrides the profile's output format.
+func (profile Profile) GetOutputFormat(cmd *cobra.Command) string {
+	if cmd != nil && cmd.Flag("output") != nil && cmd.Flag("output").Changed {
+		return cmd.Flag("output").Value.String()
+	}
+	return profile.OutputFormat
+}
+
 // Print prints the given payload to the console
 func (profile Profile) Print(context context.Context, cmd *cobra.Command, payload any) error {
 	log := logger.Must(logger.FromContext(context)).Child("profile", "print", "format", profile.OutputFormat)
-	outputFormat := profile.OutputFormat
+	outputFormat := profile.GetOutputFormat(cmd)
 
-	if cmd.Flag("output").Changed {
-		outputFormat = cmd.Flag("output").Value.String()
+	if outputFormat != profile.OutputFormat {
 		log.Debugf("Command output format: %s (was: %s)", outputFormat, profile.OutputFormat)
 	}
 	switch outputFormat {
