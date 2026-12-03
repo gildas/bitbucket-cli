@@ -135,8 +135,6 @@ var columns = common.Columns[Repository]{
 	}},
 }
 
-var RepositoryCache = common.NewCache[Repository]()
-
 // GetType gets the type of this repository
 //
 // implements core.TypeCarrier
@@ -297,16 +295,18 @@ func GetRepositoryBySlugOrID(ctx context.Context, cmd *cobra.Command, slugOrID s
 		slugOrID = id.String()
 	}
 
-	if repository, err = RepositoryCache.Get(fmt.Sprintf("%s/%s", ws.Slug, slugOrID)); err == nil {
+	profile, err := profile.GetProfileFromCommand(cmd.Context(), cmd)
+	if err != nil {
+		return nil, err
+	}
+
+	cacheKey := repositoryCacheKey(profile.Name, ws.Slug, slugOrID)
+	if repository, err = RepositoryCache.Get(cacheKey); err == nil {
 		log.Debugf("Repository %s/%s found in cache", ws.Slug, slugOrID)
 		return
 	}
 
 	log.Infof("Getting repository %s in workspace %s", slugOrID, ws.Slug)
-	profile, err := profile.GetProfileFromCommand(cmd.Context(), cmd)
-	if err != nil {
-		return nil, err
-	}
 
 	err = profile.Get(
 		ctx,
@@ -315,7 +315,7 @@ func GetRepositoryBySlugOrID(ctx context.Context, cmd *cobra.Command, slugOrID s
 		&repository,
 	)
 	if err == nil {
-		_ = RepositoryCache.Set(*repository, fmt.Sprintf("%s/%s", ws.Slug, slugOrID))
+		_ = RepositoryCache.Set(*repository, cacheKey)
 	}
 	return
 }
@@ -344,7 +344,8 @@ func GetRepositoryFromGit(context context.Context, cmd *cobra.Command, profile *
 	if err != nil {
 		return nil, err
 	}
-	if repository, err = RepositoryCache.Get(remote.RepositoryName()); err == nil {
+	cacheKey := repositoryCacheKey(profile.Name, remote.WorkspaceName(), strings.TrimPrefix(remote.RepositoryName(), remote.WorkspaceName()+"/"))
+	if repository, err = RepositoryCache.Get(cacheKey); err == nil {
 		log.Debugf("Repository %s found in cache", remote.RepositoryName())
 		return
 	}
@@ -355,7 +356,7 @@ func GetRepositoryFromGit(context context.Context, cmd *cobra.Command, profile *
 		&repository,
 	)
 	if err == nil {
-		_ = RepositoryCache.Set(*repository, remote.RepositoryName())
+		_ = RepositoryCache.Set(*repository, cacheKey)
 	}
 	return
 }
