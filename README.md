@@ -782,6 +782,28 @@ bb branch restriction list --kind push
 bb branch restriction list --kind delete
 ```
 
+You can filter restrictions by pattern with the `--pattern` flag. The pattern is an **exact match** (case-sensitive) on the restriction's pattern, so it finds the very rule you would pass to `bb branch restriction update`. It can be repeated or comma-separated:
+
+```bash
+bb branch restriction list --kind push --pattern develop
+bb branch restriction list --pattern develop,master
+bb branch restriction list --pattern develop --pattern master
+```
+
+`--pattern dev` does not show the rules on `dev*` or `*`, even though they apply to `dev`. To get every rule that covers a branch, use the `--branch` flag, which is a **glob match**: a restriction is kept if its pattern matches the branch, where `*` matches any sequence of characters, including `/` (so `*` matches every branch, and `release/*` matches `release/1.0`):
+
+```bash
+# Every rule that restricts the develop branch (develop, dev*, *, ...)
+bb branch restriction list --branch develop
+
+# Who can push to feature/login?
+bb branch restriction list --branch feature/login --kind push
+```
+
+With `--branch`, the restrictions that use the branching model (`--branch-match-kind branching_model`) have no pattern, only a branch type (`development`, `production`, `feature`, ...). They are evaluated against the repository's effective branching model: `development` and `production` match their branch, the other types match the branches starting with their prefix (e.g. `feature/`). If the branching model cannot be retrieved, these restrictions are left out and a warning lists them.
+
+The filters are combined with AND. If no restriction matches, the command prints a message such as `No restrictions match pattern dev` (on stderr), and `[]` with `--output json` or `--output yaml`.
+
 You can also sort and select specific columns:
 
 ```bash
