@@ -129,7 +129,20 @@ bb pullrequest list --workspace myworkspace --repository myrepository
 bb pullrequest list --repository myworkspace/myrepository
 ```
 
-The `--workspace` flag is also dynamically auto-completed with the workspaces you have access to.
+The `--workspace` flag is also dynamically auto-completed with the workspaces you have access to. Its value is not case sensitive, `--workspace myworkspace` and `--workspace MyWorkspace` designate the same workspace.
+
+When reading the git configuration, `bb` uses the `origin` remote, or the first remote pointing to Bitbucket if there is no `origin`. If your repository has several Bitbucket remotes, you can choose the one to use with the `--git-remote` flag:
+
+```bash
+git remote -v
+# origin   git@ssh.bitbucket.org:myworkspace/myrepository.git (fetch)
+# upstream git@ssh.bitbucket.org:otherworkspace/otherrepository.git (fetch)
+
+bb pullrequest list                       # uses myworkspace/myrepository
+bb pullrequest list --git-remote upstream # uses otherworkspace/otherrepository
+```
+
+The `--git-remote` flag gives both the workspace and the repository, but `--workspace` and `--repository` take precedence over it. If the remote does not exist or does not point to Bitbucket, `bb` reports an error instead of falling back to the profile configuration. The `--git-remote` flag is dynamically auto-completed with the Bitbucket remotes of the current git repository.
 
 `get` and `list` commands support the `--columns` flag to specify which columns to display in the output. You can pass a comma-separated list of columns, repeat the flag, or use `all` to display all columns. If you do not provide this flag, the default columns are displayed.
 

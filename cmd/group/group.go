@@ -176,40 +176,18 @@ func GetGroups(context context.Context, cmd *cobra.Command, workspaceSlug string
 	return groups, nil
 }
 
-// updateCachedGroup adds or replaces the group identified by slug in the cached groups of a workspace
+// invalidateCachedGroups removes the cached groups of a workspace for a profile
 //
-// If the groups of the workspace are not cached, nothing happens, the next GetGroups will fetch them all.
-//
-// If the given group has no members or owner (the 1.0 API does not always return them), the cached ones are kept.
-func updateCachedGroup(context context.Context, cmd *cobra.Command, workspaceSlug, slug string, group Group) {
+// It is called after a group is created or updated, so the next GetGroups fetches the groups from Bitbucket
+// instead of returning stale data. A failure is only logged, as the cache expires anyway.
+func invalidateCachedGroups(context context.Context, profileName, workspaceSlug string) {
 	log := logger.Must(logger.FromContext(context)).Child("group", "cache", "workspace", workspaceSlug)
 
-	profile, err := profile.GetProfileFromCommand(context, cmd)
-	if err != nil {
+	if err := GroupsCache.Delete(groupCacheKey(profileName, workspaceSlug)); err != nil {
+		log.Warnf("Failed to invalidate the cached groups of workspace %s: %s", workspaceSlug, err)
 		return
 	}
-	cacheKey := groupCacheKey(profile.Name, workspaceSlug)
-	cached, err := GroupsCache.Get(cacheKey)
-	if err != nil {
-		return
-	}
-	groups := slices.Clone(*cached) // the cached slice must not be modified in place
-	for index, cachedGroup := range groups {
-		if strings.EqualFold(cachedGroup.Slug, slug) {
-			if len(group.Members) == 0 {
-				group.Members = cachedGroup.Members
-			}
-			if group.Owner == nil {
-				group.Owner = cachedGroup.Owner
-			}
-			groups[index] = group
-			log.Debugf("Updating group %s in cache", group.Slug)
-			_ = GroupsCache.Set(groups, cacheKey)
-			return
-		}
-	}
-	log.Debugf("Adding group %s to cache", group.Slug)
-	_ = GroupsCache.Set(append(groups, group), cacheKey)
+	log.Debugf("Invalidated the cached groups of workspace %s", workspaceSlug)
 }
 
 // GetGroup gets a group by its slug or name from the given workspace

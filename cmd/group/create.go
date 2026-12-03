@@ -70,6 +70,8 @@ func createProcess(cmd *cobra.Command, args []string) (err error) {
 	if err != nil {
 		return errors.Join(errors.Errorf("Failed to create group %s", createOptions.Name), err)
 	}
+	// The group exists now, even if setting its permission or auto-add fails below
+	invalidateCachedGroups(log.ToContext(cmd.Context()), profile.Name, workspace)
 
 	// The permission and auto_add can only be set via an update
 	update := GroupUpdator{Permission: createOptions.Permission.Value}
@@ -86,10 +88,8 @@ func createProcess(cmd *cobra.Command, args []string) (err error) {
 			&group,
 		)
 		if err != nil {
-			updateCachedGroup(log.ToContext(cmd.Context()), cmd, workspace, group.Slug, group)
 			return errors.Join(errors.Errorf("Group %s was created, but failed to set its permission or auto-add", group.Slug), err)
 		}
 	}
-	updateCachedGroup(log.ToContext(cmd.Context()), cmd, workspace, group.Slug, group)
 	return profile.Print(cmd.Context(), cmd, group)
 }

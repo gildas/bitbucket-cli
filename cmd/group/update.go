@@ -98,6 +98,6 @@ func updateProcess(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return errors.Join(errors.Errorf("Failed to update group %s", args[0]), err)
 	}
-	updateCachedGroup(log.ToContext(cmd.Context()), cmd, workspace, args[0], group)
+	invalidateCachedGroups(log.ToContext(cmd.Context()), profile.Name, workspace)
 	return profile.Print(cmd.Context(), cmd, group)
 }
