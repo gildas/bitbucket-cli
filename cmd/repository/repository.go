@@ -336,31 +336,6 @@ func (repository Repository) GetEffectiveDefaultReviewers(ctx context.Context, c
 	return profile.GetAll[reviewer.Reviewer](ctx, cmd, repository.GetPath("effective-default-reviewers"))
 }
 
-// GetRepositoryFromGit gets a repository from a git origin
-func GetRepositoryFromGit(context context.Context, cmd *cobra.Command, profile *profile.Profile) (repository *Repository, err error) {
-	log := logger.Must(logger.FromContext(context)).Child("repository", "fromgit")
-
-	remote, err := remote.GetRemoteFromGitConfig(context, "origin")
-	if err != nil {
-		return nil, err
-	}
-	cacheKey := repositoryCacheKey(profile.Name, remote.WorkspaceName(), strings.TrimPrefix(remote.RepositoryName(), remote.WorkspaceName()+"/"))
-	if repository, err = RepositoryCache.Get(cacheKey); err == nil {
-		log.Debugf("Repository %s found in cache", remote.RepositoryName())
-		return
-	}
-	err = profile.Get(
-		context,
-		cmd,
-		fmt.Sprintf("/repositories/%s", remote.RepositoryName()),
-		&repository,
-	)
-	if err == nil {
-		_ = RepositoryCache.Set(*repository, cacheKey)
-	}
-	return
-}
-
 // GetWorkspace gets the workspace of the repository
 func (repository Repository) GetWorkspace(ctx context.Context, cmd *cobra.Command) (*workspace.Workspace, error) {
 	log := logger.Must(logger.FromContext(ctx)).Child("repository", "get_workspace")
