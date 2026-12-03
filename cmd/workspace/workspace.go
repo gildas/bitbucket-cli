@@ -49,7 +49,7 @@ var columns = common.Columns[Workspace]{
 	}},
 }
 
-var WorkspaceCache = common.NewCache[Workspace]()
+var WorkspaceCache = common.NewCache[Workspace]("workspaces")
 
 func init() {
 	Command.AddCommand(permission.Command)
