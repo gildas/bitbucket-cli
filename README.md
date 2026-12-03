@@ -474,6 +474,50 @@ You can list all user permissions in a workspace with the `bb workspace permissi
 bb workspace permission list myworkspace
 ```
 
+### Groups
+
+**Note:** Bitbucket Cloud does not provide groups in its 2.0 REST API yet, so these commands use the deprecated, but still supported, [1.0 groups endpoint](https://support.atlassian.com/bitbucket-cloud/docs/groups-endpoint/).
+
+You can list the groups of a workspace with the `bb group list` command:
+
+```bash
+bb group list --workspace myworkspace
+```
+
+You can also get the details of a group with the `bb group get` or `bb group show` command:
+
+```bash
+bb group get developers
+```
+
+You can list the members of a group with the `--members` flag:
+
+```bash
+bb group get developers --members
+```
+
+As getting the groups via the 1.0 API is slow, the groups of a workspace are kept in the cache (see [Cache](#cache)). Use `bb cache clear` to see groups that were created or changed outside of `bb`.
+
+You can create a group with the `bb group create` command:
+
+```bash
+bb group create --name "Developers"
+```
+
+You can also set the group's permission on the workspace repositories (`read`, `write`, or `admin`) and whether new workspace members are automatically added to the group with the `--permission` and `--auto-add` flags:
+
+```bash
+bb group create --name "Developers" --permission write --auto-add
+```
+
+You can update a group with the `bb group update` command:
+
+```bash
+bb group update developers --name "Core Developers" --permission admin
+```
+
+Groups are identified by their slug, which Bitbucket builds from the group's name by converting spaces to dashes and lowercasing the text.
+
 ### Projects
 
 You can list projects with the `bb project list` command:
@@ -731,7 +775,7 @@ bb branch restriction create --kind push --pattern master
 bb branch restriction create --kind push --branch-match-kind branching_model --branch-type production
 
 # Create a restriction and add users
-bb branch restriction create --kind push --pattern "release*" --users user1,user2 --groups Administrators
+bb branch restriction create --kind push --pattern "release*" --users user1,user2 --groups administrators
 ```
 
 Supported restriction kinds include:
@@ -766,7 +810,7 @@ bb branch restriction update 123456 --add-user user1 --add-user user2
 bb branch restriction update 123456 --clear-users --add-user admin1 --add-user admin2
 
 # Add a group
-bb branch restriction update 123456 --add-group Administrators
+bb branch restriction update 123456 --add-group administrators
 
 # Remove a group
 bb branch restriction update 123456 --remove-group read-only-users
