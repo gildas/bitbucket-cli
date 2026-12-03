@@ -106,11 +106,28 @@ By default `bb` works in the current git repository. You can specify a Bitbucket
 
 Many commands and flags are dynamically auto-completed. See the [Completion](#completion) section for more information about completion.
 
-Most `delete`, `upload`, and `download` commands support multiple arguments. You can pass a list of arguments or a file with one argument per line:
+Most `delete`, `upload`, and `download` commands support multiple arguments. You can pass a list of arguments:
 
 ```bash
 bb repo delete myrepository1 myrepository2 myrepository3
 ```
+
+You can also read the arguments from a file with `@path`, one argument per line (empty lines and lines starting with `#` are skipped), or from the standard input with `@-`. They can be mixed with regular arguments:
+
+```bash
+cat repositories.txt
+# repositories to clean up
+myrepository1
+myrepository2
+
+bb repo delete @repositories.txt
+bb repo delete @repositories.txt myrepository3
+bb repo list --columns slug --output tsv | tail -n +2 | grep old- | bb repo delete @- --dry-run
+```
+
+If an argument really starts with `@`, write `@@` instead (`@@release.zip` stands for `@release.zip`). An empty file is an error, so a command never silently does nothing.
+
+The completion of these commands keeps proposing values for each new argument, and leaves out the ones already given.
 
 You can tell `bb` to stop on the first error, warn on errors, or ignore errors when processing multiple arguments with the `--stop-on-error`, `--warn-on-error`, or `--ignore-errors` flags.
 
