@@ -461,7 +461,12 @@ func (profile *Profile) send(ctx context.Context, cmd *cobra.Command, options *r
 
 	if strings.HasPrefix(uripath, "/") {
 		components := strings.Split(uripath, "?")
-		options.URL = apiRoot.JoinPath("2.0", components[0])
+		if strings.HasPrefix(components[0], "/1.0/") {
+			// Some endpoints (e.g. groups) are only available in the deprecated 1.0 API
+			options.URL = apiRoot.JoinPath(components[0])
+		} else {
+			options.URL = apiRoot.JoinPath("2.0", components[0])
+		}
 		if len(components) > 1 {
 			options.URL.RawQuery = components[1]
 		}
