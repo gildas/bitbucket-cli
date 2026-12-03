@@ -16,7 +16,7 @@ var deleteCmd = &cobra.Command{
 	Use:               "delete [flags] <filename...>",
 	Aliases:           []string{"remove", "rm"},
 	Short:             "delete artifacts by their <filename>.",
-	ValidArgsFunction: deleteValidArgs,
+	ValidArgsFunction: common.WithArgsFileCompletion(deleteValidArgs),
 	Args:              cobra.MinimumNArgs(1),
 	RunE:              common.WithExpandedArgs(deleteProcess),
 }

@@ -17,7 +17,9 @@ var uploadCmd = &cobra.Command{
 	Aliases: []string{"add", "create"},
 	Short:   "upload artifacts",
 	Args:    cobra.MinimumNArgs(1),
-	RunE:    common.WithExpandedArgs(uploadProcess),
+	// The files to upload are completed by the shell, and the @files of arguments by WithArgsFileCompletion
+	ValidArgsFunction: common.WithArgsFileCompletion(nil),
+	RunE:              common.WithExpandedArgs(uploadProcess),
 }
 
 var uploadOptions struct {

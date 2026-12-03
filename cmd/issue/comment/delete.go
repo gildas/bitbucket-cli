@@ -18,7 +18,7 @@ var deleteCmd = &cobra.Command{
 	Aliases:           []string{"remove", "rm"},
 	Short:             "delete issue comments by their <comment-id>.",
 	Args:              cobra.MinimumNArgs(1),
-	ValidArgsFunction: deleteValidArgs,
+	ValidArgsFunction: common.WithArgsFileCompletion(deleteValidArgs),
 	RunE:              common.WithExpandedArgs(deleteProcess),
 }
 

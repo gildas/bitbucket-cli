@@ -17,7 +17,7 @@ var deleteCmd = &cobra.Command{
 	Aliases:           []string{"remove", "rm"},
 	Short:             "delete projects by their <project-key>.",
 	Args:              cobra.MinimumNArgs(1),
-	ValidArgsFunction: deleteValidArgs,
+	ValidArgsFunction: common.WithArgsFileCompletion(deleteValidArgs),
 	PreRunE:           disableUnsupportedFlags,
 	RunE:              common.WithExpandedArgs(deleteProcess),
 }

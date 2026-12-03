@@ -17,7 +17,7 @@ var deleteCmd = &cobra.Command{
 	Use:               "delete [flags] <user-id...>",
 	Aliases:           []string{"remove"},
 	Short:             "delete  reviewers by their <user-id>.",
-	ValidArgsFunction: deleteValidArgs,
+	ValidArgsFunction: common.WithArgsFileCompletion(deleteValidArgs),
 	Args:              cobra.MinimumNArgs(1),
 	PreRunE:           disableUnsupportedFlags,
 	RunE:              common.WithExpandedArgs(deleteProcess),

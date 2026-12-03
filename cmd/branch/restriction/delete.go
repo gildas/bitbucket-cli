@@ -19,7 +19,7 @@ var deleteCmd = &cobra.Command{
 	Aliases:           []string{"remove", "rm"},
 	Short:             "delete branch restrictions by their <restriction-id>.",
 	Args:              cobra.MinimumNArgs(1),
-	ValidArgsFunction: deleteValidArgs,
+	ValidArgsFunction: common.WithArgsFileCompletion(deleteValidArgs),
 	RunE:              common.WithExpandedArgs(deleteProcess),
 }
 

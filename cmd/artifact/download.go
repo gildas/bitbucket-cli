@@ -16,7 +16,7 @@ var downloadCmd = &cobra.Command{
 	Use:               "download [flags] <filename...>",
 	Aliases:           []string{"get", "fetch"},
 	Short:             "download artifacts by their <filename>.",
-	ValidArgsFunction: downloadValidArgs,
+	ValidArgsFunction: common.WithArgsFileCompletion(downloadValidArgs),
 	Args:              cobra.MinimumNArgs(1),
 	RunE:              common.WithExpandedArgs(getProcess),
 }
