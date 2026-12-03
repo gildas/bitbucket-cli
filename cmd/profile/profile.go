@@ -132,15 +132,21 @@ var columns = common.Columns[*Profile]{
 func GetProfileFromCommand(context context.Context, cmd *cobra.Command) (profile *Profile, err error) {
 	log := logger.Must(logger.FromContext(context)).Child("profile", "getProfileFromCommand")
 
+	profileFlag := cmd.Flag("profile")
+	if (profileFlag == nil || !profileFlag.Changed) && Current != nil {
+		// The current profile is already known, there is no need to load the profiles
+		return Current, nil
+	}
+
 	if err = Profiles.Load(context, cmd); err != nil {
 		return nil, err
 	}
 
-	if cmd.Flag("profile").Changed {
+	if profileFlag != nil && profileFlag.Changed {
 		var found bool
-		log.Debugf("Command line has profile flag set to %s", cmd.Flag("profile").Value.String())
-		if profile, found = Profiles.Find(cmd.Flag("profile").Value.String()); !found {
-			return nil, errors.ArgumentInvalid.With("profile", cmd.Flag("profile").Value.String())
+		log.Debugf("Command line has profile flag set to %s", profileFlag.Value.String())
+		if profile, found = Profiles.Find(profileFlag.Value.String()); !found {
+			return nil, errors.ArgumentInvalid.With("profile", profileFlag.Value.String())
 		}
 	} else if Current == nil {
 		if len(Profiles) == 0 {
@@ -150,8 +156,6 @@ func GetProfileFromCommand(context context.Context, cmd *cobra.Command) (profile
 		if Current == nil {
 			return nil, errors.ArgumentMissing.With("profile")
 		}
-		profile = Current
-	} else {
 		profile = Current
 	}
 	return
