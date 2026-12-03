@@ -125,7 +125,11 @@ bb repo delete @repositories.txt myrepository3
 bb repo list --columns slug --output tsv | tail -n +2 | grep old- | bb repo delete @- --dry-run
 ```
 
-If an argument really starts with `@`, write `@@` instead (`@@release.zip` stands for `@release.zip`). An empty file is an error, so a command never silently does nothing.
+If an argument really starts with `@`, write `@@` instead (`@@release.zip` stands for `@release.zip`). An empty file is an error, so a command never silently does nothing. Paths can start with `~/` (`@~/lists/repositories.txt`), even though shells do not expand `~` after `@`.
+
+File names are auto-completed after the `@`: `bb repo delete @rep<TAB>` completes to `bb repo delete @repositories.txt`.
+
+**Note:** In PowerShell, `@` is the splatting operator, so `@repositories.txt` must be escaped with a backtick (`` `@repositories.txt ``) or quoted (`'@repositories.txt'`). The completion works with the backtick form.
 
 The completion of these commands keeps proposing values for each new argument, and leaves out the ones already given.
 
