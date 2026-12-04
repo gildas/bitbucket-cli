@@ -3,6 +3,7 @@ package repository
 import (
 	"fmt"
 	"net/url"
+	"os"
 	"strings"
 
 	"github.com/gildas/bitbucket-cli/cmd/common"
@@ -15,7 +16,7 @@ import (
 
 var listCmd = &cobra.Command{
 	Use:     "list",
-	Short:   "list all public repositories",
+	Short:   "list all repositories",
 	Args:    cobra.NoArgs,
 	PreRunE: disableUnsupportedFlags,
 	RunE:    listProcess,
@@ -41,7 +42,7 @@ func init() {
 	listOptions.Role = flags.NewEnumFlag("+all", "owner", "admin", "contributor", "member")
 	listOptions.Columns = flags.NewEnumSliceFlagWithAllAllowed(columns.Columns()...)
 	listOptions.SortBy = flags.NewEnumFlag(columns.Sorters()...)
-	listCmd.Flags().Var(listOptions.Role, "role", "Role of the user in the repository (all, owner, admin, contributor, member), Default: owner")
+	listCmd.Flags().Var(listOptions.Role, "role", "Role of the user in the repository (all, owner, admin, contributor, member)")
 	listCmd.Flags().StringVar(&listOptions.Project, "project", "", "Project to list repositories from (optional)")
 	listCmd.Flags().StringVar(&listOptions.ProjectKey, "project-key", "", "Project key to list repositories from (optional)")
 	listCmd.Flags().BoolVar(&listOptions.HasIssues, "has-issues", false, "Filter repositories that have issues enabled (optional)")
@@ -77,16 +78,16 @@ func listProcess(cmd *cobra.Command, args []string) (err error) {
 		filters = append(filters, fmt.Sprintf("is_private=%t", listOptions.IsPrivate))
 	}
 	if cmd.Flags().Changed("language") && len(listOptions.Language) > 0 {
-		filters = append(filters, fmt.Sprintf("language=\"%s\"", listOptions.Language))
+		filters = append(filters, "language="+common.QuoteQueryValue(strings.ToLower(listOptions.Language)))
 	}
 	if cmd.Flags().Changed("main-branch") && len(listOptions.MainBranch) > 0 {
-		filters = append(filters, fmt.Sprintf("mainbranch.name=\"%s\"", listOptions.MainBranch))
+		filters = append(filters, "mainbranch.name="+common.QuoteQueryValue(listOptions.MainBranch))
 	}
 	if cmd.Flags().Changed("project-key") && len(listOptions.ProjectKey) > 0 {
-		filters = append(filters, fmt.Sprintf("project.key=\"%s\"", listOptions.ProjectKey))
+		filters = append(filters, "project.key="+common.QuoteQueryValue(listOptions.ProjectKey))
 	}
 	if cmd.Flags().Changed("project") && len(listOptions.Project) > 0 {
-		filters = append(filters, fmt.Sprintf("project.name=\"%s\"", listOptions.Project))
+		filters = append(filters, "project.name="+common.QuoteQueryValue(listOptions.Project))
 	}
 	if len(filters) > 0 {
 		query.Add("q", strings.Join(filters, " AND "))
@@ -103,7 +104,14 @@ func listProcess(cmd *cobra.Command, args []string) (err error) {
 	}
 	if len(repositories) == 0 {
 		log.Infof("No repository found")
-		return nil
+		switch profile.Current.GetOutputFormat(cmd) {
+		case "json", "yaml":
+			// Scripts get an empty list rather than nothing
+			return profile.Current.Print(cmd.Context(), cmd, Repositories{})
+		default:
+			fmt.Fprintln(os.Stderr, "No repository found")
+			return nil
+		}
 	}
 	core.Sort(repositories, columns.SortBy(listOptions.SortBy.Value))
 	return profile.Current.Print(cmd.Context(), cmd, Repositories(repositories))
