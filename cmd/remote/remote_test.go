@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/gildas/bitbucket-cli/cmd/remote"
+	"github.com/gildas/go-errors"
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -236,4 +238,72 @@ func TestShouldSkipSSHHostnameSuffixWhenFindingFirstBitbucketRemote(t *testing.T
 	if assert.NotNil(t, r) {
 		assert.Equal(t, "myworkspace/bitbucket-cli", r.RepositoryName())
 	}
+}
+
+func TestCanGetBitbucketRemoteNames(t *testing.T) {
+	payload := `
+[core]
+	bare = false
+[remote "origin"]
+	url = git@ssh.bitbucket.org:myworkspace/bitbucket-cli.git
+	fetch = +refs/heads/*:refs/remotes/origin/*
+[remote "github"]
+	url = git@github.com:someone/bitbucket-cli.git
+	fetch = +refs/heads/*:refs/remotes/github/*
+[remote "CSP"]
+	url = https://someone@bitbucket.org/OtherWorkspace/other-repository.git
+	fetch = +refs/heads/*:refs/remotes/CSP/*
+[branch "dev"]
+	remote = origin
+	merge = refs/heads/dev
+	`
+	names, err := remote.GetRemoteNamesFromReader(context.Background(), strings.NewReader(payload))
+	assert.NoError(t, err)
+	assert.Equal(t, []string{"origin", "CSP"}, names, "only the Bitbucket remotes should be returned")
+}
+
+func TestCanGetBitbucketRemoteNamesWithoutRemotes(t *testing.T) {
+	payload := `
+[core]
+	bare = false
+	`
+	names, err := remote.GetRemoteNamesFromReader(context.Background(), strings.NewReader(payload))
+	assert.NoError(t, err)
+	assert.Empty(t, names)
+}
+
+func TestCanTellIfGitRemoteFlagIsGiven(t *testing.T) {
+	cmd := &cobra.Command{}
+	assert.False(t, remote.HasGitRemoteFlag(cmd), "a command without the flag should not have it")
+
+	cmd.Flags().String("git-remote", "", "")
+	assert.False(t, remote.HasGitRemoteFlag(cmd), "an empty flag should not count")
+
+	assert.NoError(t, cmd.Flags().Set("git-remote", "CSP"))
+	assert.True(t, remote.HasGitRemoteFlag(cmd))
+}
+
+func TestShouldFailWithNotFoundForMissingRemote(t *testing.T) {
+	payload := `
+[remote "origin"]
+	url = git@bitbucket.org:myworkspace/bitbucket-cli.git
+	fetch = +refs/heads/*:refs/remotes/origin/*
+	`
+	_, err := remote.GetRemoteFromReader(context.Background(), strings.NewReader(payload), "nope")
+	assert.ErrorIs(t, err, errors.NotFound, "a missing remote should be reported as not found")
+	var details *errors.Error
+	if assert.ErrorAs(t, err, &details) {
+		assert.Equal(t, "remote", details.What)
+		assert.Equal(t, "nope", details.Value)
+	}
+}
+
+func TestShouldFailWithArgumentInvalidForNonBitbucketRemote(t *testing.T) {
+	payload := `
+[remote "github"]
+	url = git@github.com:someone/bitbucket-cli.git
+	fetch = +refs/heads/*:refs/remotes/github/*
+	`
+	_, err := remote.GetRemoteFromReader(context.Background(), strings.NewReader(payload), "github")
+	assert.ErrorIs(t, err, errors.ArgumentInvalid, "an existing remote that is not on Bitbucket should be reported as invalid")
 }

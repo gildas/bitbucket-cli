@@ -1,0 +1,164 @@
+package group
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/gildas/bitbucket-cli/cmd/common"
+	grcommon "github.com/gildas/bitbucket-cli/cmd/group/common"
+	"github.com/gildas/bitbucket-cli/cmd/group/member"
+	"github.com/gildas/bitbucket-cli/cmd/user"
+	"github.com/gildas/go-core"
+	"github.com/spf13/cobra"
+)
+
+// Group represents a Bitbucket group
+//
+// Note: Groups are only available via the Bitbucket 1.0 API, which is deprecated but still supported for groups.
+//
+// See: https://support.atlassian.com/bitbucket-cloud/docs/groups-endpoint/
+type Group struct {
+	Name                    string       `json:"name"                                mapstructure:"name"`
+	Slug                    string       `json:"slug"                                mapstructure:"slug"`
+	Permission              string       `json:"permission,omitempty"                mapstructure:"permission"`
+	AutoAdd                 bool         `json:"auto_add,omitempty"                  mapstructure:"auto_add"`
+	EmailForwardingDisabled bool         `json:"email_forwarding_disabled,omitempty" mapstructure:"email_forwarding_disabled"`
+	Owner                   *user.User   `json:"owner,omitempty"                     mapstructure:"owner"`
+	Members                 []user.User  `json:"members,omitempty"                   mapstructure:"members"`
+	Links                   common.Links `json:"links"                               mapstructure:"links"`
+}
+
+// Permissions are the permissions a group can be granted
+var Permissions = []string{"read", "write", "admin"}
+
+// Command represents this folder's command
+var Command = &cobra.Command{
+	Use:   "group",
+	Short: "Manage groups",
+	Run: func(cmd *cobra.Command, args []string) {
+		fmt.Println("Group requires a subcommand:")
+		for _, command := range cmd.Commands() {
+			fmt.Println(command.Name())
+		}
+	},
+}
+
+var columns = common.Columns[Group]{
+	{Name: "name", DefaultSorter: true, Compare: func(a, b Group) bool {
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) == -1
+	}},
+	{Name: "slug", DefaultSorter: false, Compare: func(a, b Group) bool {
+		return strings.Compare(strings.ToLower(a.Slug), strings.ToLower(b.Slug)) == -1
+	}},
+	{Name: "permission", DefaultSorter: false, Compare: func(a, b Group) bool {
+		return strings.Compare(strings.ToLower(a.Permission), strings.ToLower(b.Permission)) == -1
+	}},
+	{Name: "auto_add", DefaultSorter: false, Compare: func(a, b Group) bool {
+		return !a.AutoAdd && b.AutoAdd
+	}},
+	{Name: "owner", DefaultSorter: false, Compare: func(a, b Group) bool {
+		return strings.Compare(strings.ToLower(a.OwnerName()), strings.ToLower(b.OwnerName())) == -1
+	}},
+	{Name: "members", DefaultSorter: false, Compare: func(a, b Group) bool {
+		return len(a.Members) < len(b.Members)
+	}},
+}
+
+func init() {
+	Command.AddCommand(member.Command)
+}
+
+// GetHeaders gets the header for a table
+//
+// implements common.Tableable
+func (group Group) GetHeaders(cmd *cobra.Command) []string {
+	if cmd != nil && cmd.Flag("columns") != nil && cmd.Flag("columns").Changed {
+		if columns, err := cmd.Flags().GetStringSlice("columns"); err == nil {
+			return core.Map(columns, func(column string) string { return strings.ReplaceAll(column, "_", " ") })
+		}
+	}
+	return []string{"Name", "Slug", "Permission", "Members"}
+}
+
+// GetRow gets the row for a table
+//
+// implements common.Tableable
+func (group Group) GetRow(headers []string) []string {
+	var row []string
+
+	for _, header := range headers {
+		switch strings.ToLower(header) {
+		case "name":
+			row = append(row, group.Name)
+		case "slug":
+			row = append(row, group.Slug)
+		case "permission":
+			if len(group.Permission) == 0 {
+				row = append(row, " ")
+			} else {
+				row = append(row, group.Permission)
+			}
+		case "auto add", "auto-add", "auto_add":
+			row = append(row, fmt.Sprintf("%t", group.AutoAdd))
+		case "owner":
+			if owner := group.OwnerName(); len(owner) > 0 {
+				row = append(row, owner)
+			} else {
+				row = append(row, " ")
+			}
+		case "members":
+			row = append(row, fmt.Sprintf("%d", len(group.Members)))
+		}
+	}
+	return row
+}
+
+// OwnerName gets the name of the owner of the group, if any
+func (group Group) OwnerName() string {
+	if group.Owner == nil {
+		return ""
+	}
+	return group.Owner.Name
+}
+
+// String gets a string representation of this group
+//
+// implements fmt.Stringer
+func (group Group) String() string {
+	if group.Name == "" {
+		return group.Slug
+	}
+	return group.Name
+}
+
+// GetGroups gets the groups of the given workspace
+//
+// The groups are cached
+func GetGroups(context context.Context, cmd *cobra.Command, workspaceSlug string) ([]Group, error) {
+	return grcommon.GetGroups[Group](context, cmd, workspaceSlug)
+}
+
+// GetGroup gets a group by its slug or name from the given workspace
+func GetGroup(context context.Context, cmd *cobra.Command, workspaceSlug, groupSlug string) (*Group, error) {
+	return grcommon.GetGroup[Group](context, cmd, workspaceSlug, groupSlug)
+}
+
+// GetGroupSlugs gets the slugs of the groups in the workspace given in the command
+func GetGroupSlugs(context context.Context, cmd *cobra.Command, args []string, toComplete string) ([]string, error) {
+	return grcommon.GetGroupSlugs(context, cmd, args, toComplete)
+}
+
+// disableUnsupportedFlags disables the flags that are not supported by the group command
+func disableUnsupportedFlags(cmd *cobra.Command, args []string) error {
+	if cmd.Flags().Changed("repository") {
+		return fmt.Errorf("the --repository flag is not supported by the group command")
+	}
+	return nil
+}
+
+// hideUnsupportedFlags hides the flags that are not supported by the group command
+func hideUnsupportedFlags(cmd *cobra.Command, args []string) {
+	_ = cmd.Flags().MarkHidden("repository")
+	cmd.Parent().HelpFunc()(cmd, args)
+}

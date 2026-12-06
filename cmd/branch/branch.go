@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/gildas/bitbucket-cli/cmd/branch/restriction"
 	"github.com/gildas/bitbucket-cli/cmd/commit"
 	"github.com/gildas/bitbucket-cli/cmd/common"
 	"github.com/gildas/go-core"
@@ -51,6 +52,10 @@ var columns = common.Columns[Branch]{
 	{Name: "merge_strategies", DefaultSorter: false, Compare: func(a, b Branch) bool {
 		return strings.Compare(strings.ToLower(strings.Join(a.MergeStrategies, ",")), strings.ToLower(strings.Join(b.MergeStrategies, ","))) == -1
 	}},
+}
+
+func init() {
+	Command.AddCommand(restriction.Command)
 }
 
 // GetCurrentBranch gets the current branch from Git repository

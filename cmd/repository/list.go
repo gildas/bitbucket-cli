@@ -3,12 +3,12 @@ package repository
 import (
 	"fmt"
 	"net/url"
+	"os"
 	"strings"
 
 	"github.com/gildas/bitbucket-cli/cmd/common"
 	"github.com/gildas/bitbucket-cli/cmd/profile"
 	"github.com/gildas/go-core"
-	"github.com/gildas/go-errors"
 	"github.com/gildas/go-flags"
 	"github.com/gildas/go-logger"
 	"github.com/spf13/cobra"
@@ -16,7 +16,7 @@ import (
 
 var listCmd = &cobra.Command{
 	Use:     "list",
-	Short:   "list all public repositories",
+	Short:   "list all repositories",
 	Args:    cobra.NoArgs,
 	PreRunE: disableUnsupportedFlags,
 	RunE:    listProcess,
@@ -39,10 +39,10 @@ var listOptions struct {
 func init() {
 	Command.AddCommand(listCmd)
 
-	listOptions.Role = flags.NewEnumFlag("all", "+owner", "admin", "contributor", "member")
+	listOptions.Role = flags.NewEnumFlag("+all", "owner", "admin", "contributor", "member")
 	listOptions.Columns = flags.NewEnumSliceFlagWithAllAllowed(columns.Columns()...)
 	listOptions.SortBy = flags.NewEnumFlag(columns.Sorters()...)
-	listCmd.Flags().Var(listOptions.Role, "role", "Role of the user in the repository (all, owner, admin, contributor, member), Default: owner")
+	listCmd.Flags().Var(listOptions.Role, "role", "Role of the user in the repository (all, owner, admin, contributor, member)")
 	listCmd.Flags().StringVar(&listOptions.Project, "project", "", "Project to list repositories from (optional)")
 	listCmd.Flags().StringVar(&listOptions.ProjectKey, "project-key", "", "Project key to list repositories from (optional)")
 	listCmd.Flags().BoolVar(&listOptions.HasIssues, "has-issues", false, "Filter repositories that have issues enabled (optional)")
@@ -61,47 +61,36 @@ func init() {
 
 func listProcess(cmd *cobra.Command, args []string) (err error) {
 	log := logger.Must(logger.FromContext(cmd.Context())).Child(cmd.Parent().Name(), "list")
-
 	query := url.Values{}
-	wantFilter := cmd.Flags().Changed("role") || cmd.Flags().Changed("workspace") ||
-		cmd.Flags().Changed("has-issues") || cmd.Flags().Changed("has-wiki") ||
-		cmd.Flags().Changed("is-private") || cmd.Flags().Changed("language") ||
-		cmd.Flags().Changed("main-branch") || cmd.Flags().Changed("project") ||
-		cmd.Flags().Changed("project-key")
+	filters := []string{}
 
-	if wantFilter {
-		if listOptions.Role.Value == "all" {
-			return errors.Errorf("You must specify one role when using filter flags (--project, --project-key, --main-branch, --language, --has-issues, --has-wiki, --is-private, --workspace)")
-		}
+	if listOptions.Role.Value != "all" {
 		query.Add("role", listOptions.Role.Value)
-		var filters []string
+	}
 
-		if cmd.Flags().Changed("has-issues") {
-			filters = append(filters, fmt.Sprintf("has_issues=%t", listOptions.HasIssues))
-		}
-		if cmd.Flags().Changed("has-wiki") {
-			filters = append(filters, fmt.Sprintf("has_wiki=%t", listOptions.HasWiki))
-		}
-		if cmd.Flags().Changed("is-private") {
-			filters = append(filters, fmt.Sprintf("is_private=%t", listOptions.IsPrivate))
-		}
-		if cmd.Flags().Changed("language") && len(listOptions.Language) > 0 {
-			filters = append(filters, fmt.Sprintf("language=\"%s\"", listOptions.Language))
-		}
-		if cmd.Flags().Changed("main-branch") && len(listOptions.MainBranch) > 0 {
-			filters = append(filters, fmt.Sprintf("mainbranch.name=\"%s\"", listOptions.MainBranch))
-		}
-		if cmd.Flags().Changed("project-key") && len(listOptions.ProjectKey) > 0 {
-			filters = append(filters, fmt.Sprintf("project.key=\"%s\"", listOptions.ProjectKey))
-		}
-		if cmd.Flags().Changed("project") && len(listOptions.Project) > 0 {
-			filters = append(filters, fmt.Sprintf("project.name=\"%s\"", listOptions.Project))
-		}
-		if len(filters) > 0 {
-			query.Add("q", strings.Join(filters, " AND "))
-		}
-	} else if listOptions.Role.Value != "all" {
-		query.Add("role", listOptions.Role.Value)
+	if cmd.Flags().Changed("has-issues") {
+		filters = append(filters, fmt.Sprintf("has_issues=%t", listOptions.HasIssues))
+	}
+	if cmd.Flags().Changed("has-wiki") {
+		filters = append(filters, fmt.Sprintf("has_wiki=%t", listOptions.HasWiki))
+	}
+	if cmd.Flags().Changed("is-private") {
+		filters = append(filters, fmt.Sprintf("is_private=%t", listOptions.IsPrivate))
+	}
+	if cmd.Flags().Changed("language") && len(listOptions.Language) > 0 {
+		filters = append(filters, "language="+common.QuoteQueryValue(strings.ToLower(listOptions.Language)))
+	}
+	if cmd.Flags().Changed("main-branch") && len(listOptions.MainBranch) > 0 {
+		filters = append(filters, "mainbranch.name="+common.QuoteQueryValue(listOptions.MainBranch))
+	}
+	if cmd.Flags().Changed("project-key") && len(listOptions.ProjectKey) > 0 {
+		filters = append(filters, "project.key="+common.QuoteQueryValue(listOptions.ProjectKey))
+	}
+	if cmd.Flags().Changed("project") && len(listOptions.Project) > 0 {
+		filters = append(filters, "project.name="+common.QuoteQueryValue(listOptions.Project))
+	}
+	if len(filters) > 0 {
+		query.Add("q", strings.Join(filters, " AND "))
 	}
 
 	log.Infof("Listing all repositories with role %s", listOptions.Role)
@@ -115,7 +104,14 @@ func listProcess(cmd *cobra.Command, args []string) (err error) {
 	}
 	if len(repositories) == 0 {
 		log.Infof("No repository found")
-		return nil
+		switch profile.Current.GetOutputFormat(cmd) {
+		case "json", "yaml":
+			// Scripts get an empty list rather than nothing
+			return profile.Current.Print(cmd.Context(), cmd, Repositories{})
+		default:
+			fmt.Fprintln(os.Stderr, "No repository found")
+			return nil
+		}
 	}
 	core.Sort(repositories, columns.SortBy(listOptions.SortBy.Value))
 	return profile.Current.Print(cmd.Context(), cmd, Repositories(repositories))

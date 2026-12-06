@@ -72,8 +72,8 @@ func GetGitSection(ctx context.Context, reader io.Reader, name string) (section 
 	if err != nil {
 		return nil, err
 	}
-	section = data.Section(name)
-	if section == nil {
+	// data.Section(name) would create an empty section when it does not exist, GetSection does not
+	if section, err = data.GetSection(name); err != nil {
 		return nil, errors.NotFound.With("section", name)
 	}
 	return section, nil

@@ -19,8 +19,8 @@ var deleteCmd = &cobra.Command{
 	Aliases:           []string{"remove", "rm"},
 	Short:             "delete pullrequest comments by their <comment-id>.",
 	Args:              cobra.MinimumNArgs(1),
-	ValidArgsFunction: deleteValidArgs,
-	RunE:              deleteProcess,
+	ValidArgsFunction: common.WithArgsFileCompletion(deleteValidArgs),
+	RunE:              common.WithExpandedArgs(deleteProcess),
 }
 
 var deleteOptions struct {
@@ -37,15 +37,12 @@ func init() {
 }
 
 func deleteValidArgs(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-	if len(args) != 0 {
-		return nil, cobra.ShellCompDirectiveNoFileComp
-	}
-
+	// Several arguments can be given, FilterValidArgs removes the ones already given
 	commentIDs, err := GetPullRequestCommentIDs(cmd.Context(), cmd, args, toComplete)
 	if err != nil {
 		return []string{}, cobra.ShellCompDirectiveNoFileComp
 	}
-	return commentIDs, cobra.ShellCompDirectiveNoFileComp
+	return common.FilterValidArgs(commentIDs, args, toComplete), cobra.ShellCompDirectiveNoFileComp
 }
 
 func deleteProcess(cmd *cobra.Command, args []string) error {
@@ -73,9 +70,9 @@ func deleteProcess(cmd *cobra.Command, args []string) error {
 			if err != nil {
 				if profile.ShouldStopOnError(cmd) {
 					return errors.Join(errors.Errorf("Failed to delete pullrequest comment %s", commentID), err)
-				} else {
-					merr.Append(err)
 				}
+				merr.Append(err)
+				continue
 			}
 			log.Infof("Pullrequest comment %s deleted", commentID)
 		}

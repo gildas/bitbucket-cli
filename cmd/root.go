@@ -13,11 +13,13 @@ import (
 	"github.com/gildas/bitbucket-cli/cmd/common"
 	"github.com/gildas/bitbucket-cli/cmd/component"
 	"github.com/gildas/bitbucket-cli/cmd/gpg-key"
+	"github.com/gildas/bitbucket-cli/cmd/group"
 	"github.com/gildas/bitbucket-cli/cmd/issue"
 	"github.com/gildas/bitbucket-cli/cmd/pipeline"
 	"github.com/gildas/bitbucket-cli/cmd/profile"
 	"github.com/gildas/bitbucket-cli/cmd/project"
 	"github.com/gildas/bitbucket-cli/cmd/pullrequest"
+	"github.com/gildas/bitbucket-cli/cmd/remote"
 	"github.com/gildas/bitbucket-cli/cmd/repository"
 	sshkey "github.com/gildas/bitbucket-cli/cmd/ssh-key"
 	"github.com/gildas/bitbucket-cli/cmd/tag"
@@ -34,6 +36,7 @@ type RootOptions struct {
 	LogDestination string          `mapstructure:"-"`
 	ProfileName    string          `mapstructure:"-"`
 	Repository     string          `mapstructure:"-"`
+	GitRemote      string          `mapstructure:"-"`
 	Workspace      *flags.EnumFlag `mapstructure:"-"`
 	OutputFormat   flags.EnumFlag  `mapstructure:"-"`
 	DryRun         bool            `mapstructure:"-"`
@@ -71,12 +74,13 @@ func init() {
 	cobra.CheckErr(err)
 
 	// Global flags
-	CmdOptions.Workspace = flags.NewEnumFlagWithFunc(RootCmd, "", workspace.GetWorkspaceAllowedSlugs)
+	CmdOptions.Workspace = flags.NewEnumFlagWithFunc(RootCmd, "", workspace.GetWorkspaceAllowedSlugs).WithCaseInsensitive()
 	CmdOptions.OutputFormat = flags.EnumFlag{Allowed: []string{"csv", "json", "yaml", "table", "tsv"}, Value: core.GetEnvAsString("BB_OUTPUT_FORMAT", "")}
 	RootCmd.PersistentFlags().StringVar(&CmdOptions.ConfigFile, "config", core.GetEnvAsString("BB_CONFIG", ""), "Configuration file. Overrides BB_CONFIG (default is "+filepath.Join(configDir, "bitbucket", "config-cli.yml")+")")
 	RootCmd.PersistentFlags().StringVarP(&CmdOptions.ProfileName, "profile", "p", core.GetEnvAsString("BB_PROFILE", ""), "Profile to use. Overrides the default profile")
 	RootCmd.PersistentFlags().Var(CmdOptions.Workspace, "workspace", "Workspace to use. Overrides the default workspace of the profile. \nBy default, the workspace is determined from the git or profile configuration")
 	RootCmd.PersistentFlags().StringVar(&CmdOptions.Repository, "repository", "", "Repository to use. Overrides the default repository of the profile. \nBy default, the repository is determined from the git configuration")
+	RootCmd.PersistentFlags().StringVar(&CmdOptions.GitRemote, "git-remote", "", "Git remote to get the repository and workspace from. \nBy default, the \"origin\" remote is used, then the first Bitbucket remote. \nIgnored when --repository is given")
 	RootCmd.PersistentFlags().StringVarP(&CmdOptions.LogDestination, "log", "l", "", "Log destination (stdout, stderr, file, none), overrides LOG_DESTINATION environment variable")
 	RootCmd.PersistentFlags().BoolVar(&CmdOptions.DryRun, "dry-run", false, "Dry run, the command will not modify anything but tell what it would do. \nAlso known as --noop or --whatif")
 	RootCmd.PersistentFlags().BoolVar(&CmdOptions.DryRun, "noop", false, "Dry run, the command will not modify anything but tell what it would do. \nAlso known as --dry-run or --whatif")
@@ -93,6 +97,7 @@ func init() {
 	_ = RootCmd.RegisterFlagCompletionFunc("profile", profile.ValidProfileNames)
 	_ = RootCmd.RegisterFlagCompletionFunc(CmdOptions.OutputFormat.CompletionFunc("output"))
 	_ = RootCmd.RegisterFlagCompletionFunc(CmdOptions.Workspace.CompletionFunc("workspace"))
+	_ = RootCmd.RegisterFlagCompletionFunc("git-remote", remote.ValidRemoteNames)
 
 	RootCmd.AddCommand(artifact.Command)
 	RootCmd.AddCommand(profile.Command)
@@ -108,6 +113,7 @@ func init() {
 	RootCmd.AddCommand(user.Command)
 	RootCmd.AddCommand(workspace.Command)
 	RootCmd.AddCommand(gpgkey.Command)
+	RootCmd.AddCommand(group.Command)
 	RootCmd.AddCommand(sshkey.Command)
 	RootCmd.AddCommand(cache.Command)
 

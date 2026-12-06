@@ -13,8 +13,6 @@ var clearCmd = &cobra.Command{
 	Run:   clearProcess,
 }
 
-var cache = common.NewCache[any]()
-
 func init() {
 	Command.AddCommand(clearCmd)
 }
@@ -22,8 +20,8 @@ func init() {
 func clearProcess(cmd *cobra.Command, args []string) {
 	log := logger.Must(logger.FromContext(cmd.Context())).Child(cmd.Parent().Name(), "clear")
 
-	log.Infof("Clearing the cache")
-	err := cache.Clear()
+	log.Infof("Clearing the cache (the authentication tokens are kept)")
+	err := common.ClearCaches()
 	if err != nil {
 		log.Errorf("Failed to clear the cache: %s", err)
 	}

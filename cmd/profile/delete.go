@@ -15,9 +15,9 @@ var deleteCmd = &cobra.Command{
 	Aliases:           []string{"remove", "rm"},
 	Short:             "delete a profile by its <profile-name>.",
 	Args:              cobra.ArbitraryArgs,
-	ValidArgsFunction: ValidProfileNames,
+	ValidArgsFunction: common.WithArgsFileCompletion(ValidProfileNames),
 	PreRunE:           disableUnsupportedFlags,
-	RunE:              deleteProcess,
+	RunE:              common.WithExpandedArgs(deleteProcess),
 }
 
 var deleteOptions struct {

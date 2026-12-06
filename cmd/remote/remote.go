@@ -31,7 +31,9 @@ func GetRemoteFromGitConfig(context context.Context, name string) (remote *Remot
 //
 // - If the name is empty, it gets the first bitbucket remote in the reader
 //
-// - If the remote URL does not point to a Bitbucket host, it returns an error
+// - If the remote does not exist, it returns an errors.NotFound error
+//
+// - If the remote URL does not point to a Bitbucket host, it returns an errors.ArgumentInvalid error
 func GetRemoteFromReader(context context.Context, reader io.Reader, name string) (remote *Remote, err error) {
 	if len(name) == 0 {
 		sections, err := common.GetGitSectionsMatching(context, reader, regexp.MustCompile("remote \".*\""))
@@ -53,7 +55,9 @@ func GetRemoteFromReader(context context.Context, reader io.Reader, name string)
 		return nil, errors.NotFound.With("remote", "any")
 	}
 	section, err := common.GetGitSection(context, reader, "remote \""+name+"\"")
-	if err != nil {
+	if errors.Is(err, errors.NotFound) {
+		return nil, errors.NotFound.With("remote", name)
+	} else if err != nil {
 		return nil, err
 	}
 	url := section.Key("url").String()
@@ -112,6 +116,50 @@ func GetRemote(context context.Context, cmd *cobra.Command) (remote *Remote, err
 		return
 	}
 	return GetRemoteFromGitConfig(context, "")
+}
+
+// HasGitRemoteFlag tells if the --git-remote flag was given to the command
+//
+// When it is, a failure to get that remote must be reported instead of falling back to other sources.
+func HasGitRemoteFlag(cmd *cobra.Command) bool {
+	flag := cmd.Flag("git-remote")
+	return flag != nil && len(flag.Value.String()) > 0
+}
+
+// GetRemoteNames gets the names of the Bitbucket remotes in the git configuration
+func GetRemoteNames(context context.Context) (names []string, err error) {
+	file, err := common.OpenGitConfig(context)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = file.Close() }()
+	return GetRemoteNamesFromReader(context, file)
+}
+
+// GetRemoteNamesFromReader gets the names of the Bitbucket remotes in a reader
+//
+// The remotes that do not point to a Bitbucket host are ignored.
+func GetRemoteNamesFromReader(context context.Context, reader io.Reader) (names []string, err error) {
+	sections, err := common.GetGitSectionsMatching(context, reader, regexp.MustCompile(`^remote ".*"$`))
+	if err != nil {
+		return nil, err
+	}
+	names = make([]string, 0, len(sections))
+	for _, section := range sections {
+		if isBitbucketURL(section.Key("url").String()) {
+			names = append(names, strings.TrimSuffix(strings.TrimPrefix(section.Name(), `remote "`), `"`))
+		}
+	}
+	return names, nil
+}
+
+// ValidRemoteNames gets the names of the Bitbucket remotes for shell completion
+func ValidRemoteNames(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+	names, err := GetRemoteNames(cmd.Context())
+	if err != nil {
+		return []string{}, cobra.ShellCompDirectiveNoFileComp
+	}
+	return common.FilterValidArgs(names, args, toComplete), cobra.ShellCompDirectiveNoFileComp
 }
 
 // RepositoryName gets the full repository name from the remote URL (without the .git extension)

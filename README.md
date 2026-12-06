@@ -106,11 +106,32 @@ By default `bb` works in the current git repository. You can specify a Bitbucket
 
 Many commands and flags are dynamically auto-completed. See the [Completion](#completion) section for more information about completion.
 
-Most `delete`, `upload`, and `download` commands support multiple arguments. You can pass a list of arguments or a file with one argument per line:
+Most `delete`, `upload`, and `download` commands support multiple arguments. You can pass a list of arguments:
 
 ```bash
 bb repo delete myrepository1 myrepository2 myrepository3
 ```
+
+You can also read the arguments from a file with `@path`, one argument per line (empty lines and lines starting with `#` are skipped), or from the standard input with `@-`. They can be mixed with regular arguments:
+
+```bash
+cat repositories.txt
+# repositories to clean up
+myrepository1
+myrepository2
+
+bb repo delete @repositories.txt
+bb repo delete @repositories.txt myrepository3
+bb repo list --columns slug --output tsv | tail -n +2 | grep old- | bb repo delete @- --dry-run
+```
+
+If an argument really starts with `@`, write `@@` instead (`@@release.zip` stands for `@release.zip`). An empty file is an error, so a command never silently does nothing. Paths can start with `~/` (`@~/lists/repositories.txt`), even though shells do not expand `~` after `@`.
+
+File names are auto-completed after the `@`: `bb repo delete @rep<TAB>` completes to `bb repo delete @repositories.txt`.
+
+**Note:** In PowerShell, `@` is the splatting operator, so `@repositories.txt` must be escaped with a backtick (`` `@repositories.txt ``) or quoted (`'@repositories.txt'`). The completion works with the backtick form.
+
+The completion of these commands keeps proposing values for each new argument, and leaves out the ones already given.
 
 You can tell `bb` to stop on the first error, warn on errors, or ignore errors when processing multiple arguments with the `--stop-on-error`, `--warn-on-error`, or `--ignore-errors` flags.
 
@@ -129,7 +150,20 @@ bb pullrequest list --workspace myworkspace --repository myrepository
 bb pullrequest list --repository myworkspace/myrepository
 ```
 
-The `--workspace` flag is also dynamically auto-completed with the workspaces you have access to.
+The `--workspace` flag is also dynamically auto-completed with the workspaces you have access to. Its value is not case sensitive, `--workspace myworkspace` and `--workspace MyWorkspace` designate the same workspace.
+
+When reading the git configuration, `bb` uses the `origin` remote, or the first remote pointing to Bitbucket if there is no `origin`. If your repository has several Bitbucket remotes, you can choose the one to use with the `--git-remote` flag:
+
+```bash
+git remote -v
+# origin   git@ssh.bitbucket.org:myworkspace/myrepository.git (fetch)
+# upstream git@ssh.bitbucket.org:otherworkspace/otherrepository.git (fetch)
+
+bb pullrequest list                       # uses myworkspace/myrepository
+bb pullrequest list --git-remote upstream # uses otherworkspace/otherrepository
+```
+
+The `--git-remote` flag gives both the workspace and the repository, but `--workspace` and `--repository` take precedence over it. If the remote does not exist or does not point to Bitbucket, `bb` reports an error instead of falling back to the profile configuration. The `--git-remote` flag is dynamically auto-completed with the Bitbucket remotes of the current git repository.
 
 `get` and `list` commands support the `--columns` flag to specify which columns to display in the output. You can pass a comma-separated list of columns, repeat the flag, or use `all` to display all columns. If you do not provide this flag, the default columns are displayed.
 
@@ -474,6 +508,83 @@ You can list all user permissions in a workspace with the `bb workspace permissi
 bb workspace permission list myworkspace
 ```
 
+### Groups
+
+**Note:** Bitbucket Cloud does not provide groups in its 2.0 REST API yet, so these commands use the deprecated, but still supported, [1.0 groups endpoint](https://support.atlassian.com/bitbucket-cloud/docs/groups-endpoint/).
+
+You can list the groups of a workspace with the `bb group list` command:
+
+```bash
+bb group list --workspace myworkspace
+```
+
+You can also get the details of a group with the `bb group get` or `bb group show` command:
+
+```bash
+bb group get developers
+```
+
+You can list the members of a group with the `--members` flag:
+
+```bash
+bb group get developers --members
+```
+
+As getting the groups via the 1.0 API is slow, the groups of a workspace are kept in the cache (see [Cache](#cache)). Use `bb cache clear` to see groups that were created or changed outside of `bb`.
+
+You can create a group with the `bb group create` command:
+
+```bash
+bb group create --name "Developers"
+```
+
+You can also set the group's permission on the workspace repositories (`read`, `write`, or `admin`) and whether new workspace members are automatically added to the group with the `--permission` and `--auto-add` flags:
+
+```bash
+bb group create --name "Developers" --permission write --auto-add
+```
+
+You can update a group with the `bb group update` command:
+
+```bash
+bb group update developers --name "Core Developers" --permission admin
+```
+
+You can delete one or more groups with the `bb group delete` command:
+
+```bash
+bb group delete developers testers
+```
+
+Groups are identified by their slug, which Bitbucket builds from the group's name by converting spaces to dashes and lowercasing the text.
+
+#### Group Members
+
+You can list the members of a group with the `bb group member list` command (alias: `ls`):
+
+```bash
+bb group member list developers
+bb group member list developers --columns name,nickname,account --sort name
+```
+
+You can add a workspace member to a group with the `bb group member add` command:
+
+```bash
+bb group member add developers jdoe
+```
+
+You can remove a member from a group with the `bb group member remove` command (aliases: `delete`, `del`, `rm`):
+
+```bash
+bb group member remove developers jdoe
+```
+
+The user can be given by their Account ID, UUID, nickname, or display name (quote it if it contains spaces). `bb group member add` only accepts users who are members of the workspace, and does nothing if the user is already in the group.
+
+The group slug and the user are dynamically auto-completed: `bb group member add` proposes the workspace members who are not in the group yet, and `bb group member remove` proposes the members of the group. Users are completed by their nickname, without regard to case (see [Completion](#completion) for the shell settings this needs).
+
+Adding or removing a member refreshes the groups kept in the cache, so `bb group get --members` shows the change right away.
+
 ### Projects
 
 You can list projects with the `bb project list` command:
@@ -677,6 +788,150 @@ You can list branches with the `bb branch list` command:
 
 ```bash
 bb branch list
+```
+
+#### Branch Restrictions
+
+You can manage branch restrictions with the `bb branch restriction` command. Branch restrictions allow you to enforce rules on who can perform certain actions on specific branches.
+
+**List branch restrictions:**
+
+You can list all branch restrictions in a repository with the `bb branch restriction list` command:
+
+```bash
+bb branch restriction list
+```
+
+You can filter restrictions by kind with the `--kind` flag:
+
+```bash
+bb branch restriction list --kind push
+bb branch restriction list --kind delete
+```
+
+You can filter restrictions by pattern with the `--pattern` flag. The pattern is an **exact match** (case-sensitive) on the restriction's pattern, so it finds the very rule you would pass to `bb branch restriction update`. It can be repeated or comma-separated:
+
+```bash
+bb branch restriction list --kind push --pattern develop
+bb branch restriction list --pattern develop,master
+bb branch restriction list --pattern develop --pattern master
+```
+
+`--pattern dev` does not show the rules on `dev*` or `*`, even though they apply to `dev`. To get every rule that covers a branch, use the `--branch` flag, which is a **glob match**: a restriction is kept if its pattern matches the branch, where `*` matches any sequence of characters, including `/` (so `*` matches every branch, and `release/*` matches `release/1.0`):
+
+```bash
+# Every rule that restricts the develop branch (develop, dev*, *, ...)
+bb branch restriction list --branch develop
+
+# Who can push to feature/login?
+bb branch restriction list --branch feature/login --kind push
+```
+
+With `--branch`, the restrictions that use the branching model (`--branch-match-kind branching_model`) have no pattern, only a branch type (`development`, `production`, `feature`, ...). They are evaluated against the repository's effective branching model: `development` and `production` match their branch, the other types match the branches starting with their prefix (e.g. `feature/`). If the branching model cannot be retrieved, these restrictions are left out and a warning lists them.
+
+The filters are combined with AND. If no restriction matches, the command prints a message such as `No restrictions match pattern dev` (on stderr), and `[]` with `--output json` or `--output yaml`.
+
+You can also sort and select specific columns:
+
+```bash
+bb branch restriction list --sort pattern --columns id,kind,pattern
+```
+
+**Get a specific branch restriction:**
+
+You can get details of a specific restriction with the `bb branch restriction get` command (aliases: `show`, `info`, `display`):
+
+```bash
+bb branch restriction get 123456
+bb branch restriction show 123456
+```
+
+You can display specific columns:
+
+```bash
+bb branch restriction get 123456 --columns id,kind,pattern,users,groups
+```
+
+**Create a branch restriction:**
+
+You can create a new branch restriction with the `bb branch restriction create` command (aliases: `add`, `new`):
+
+```bash
+# Create a restriction that prevents pushing to the master branch (glob pattern)
+bb branch restriction create --kind push --pattern master
+
+# Create a restriction using branching model (requires branch type)
+bb branch restriction create --kind push --branch-match-kind branching_model --branch-type production
+
+# Create a restriction and add users
+bb branch restriction create --kind push --pattern "release*" --users user1,user2 --groups administrators
+```
+
+Supported restriction kinds include:
+
+- `push` - Prevent pushes to the branch
+- `delete` - Prevent branch deletion
+- `force` - Prevent force pushes
+- `restrict_merges` - Restrict who can merge pull requests
+- `require_approvals_to_merge` - Require PR approvals
+- `require_all_comments_resolved` - Require all comments to be resolved
+- `require_no_changes_requested` - Require no "changes requested" in reviews
+- `require_default_reviewer_approvals_to_merge` - Require default reviewer approvals
+- `enforce_merge_checks` - Enforce merge checks (CI/CD, etc.)
+- `reset_pullrequest_approvals_on_change` - Reset approvals when code changes
+- `smart_reset_pullrequest_approvals` - Smart reset of approvals
+
+**Update a branch restriction:**
+
+You can update users and groups in a branch restriction with the `bb branch restriction update` command (alias: `edit`):
+
+```bash
+# Add a user to a restriction
+bb branch restriction update 123456 --add-user john.doe
+
+# Remove a user from a restriction
+bb branch restriction update 123456 --remove-user jane.smith
+
+# Add multiple users at once
+bb branch restriction update 123456 --add-user user1 --add-user user2
+
+# Clear all users and add new ones
+bb branch restriction update 123456 --clear-users --add-user admin1 --add-user admin2
+
+# Add a group
+bb branch restriction update 123456 --add-group administrators
+
+# Remove a group
+bb branch restriction update 123456 --remove-group read-only-users
+
+# Preview changes with dry-run before committing
+bb branch restriction update 123456 --remove-user user1 --dry-run
+```
+
+Users can be matched by:
+
+- Nickname (e.g., `john.doe`)
+- Full name (e.g., `John Doe`)
+- UUID/ID
+
+Groups can be matched by:
+
+- Group name (e.g., `Administrators`)
+- Group slug (e.g., `admin-group`)
+
+**Delete a branch restriction:**
+
+You can delete one or more branch restrictions with the `bb branch restriction delete` command (aliases: `remove`, `rm`):
+
+```bash
+# Delete a single restriction
+bb branch restriction delete 123456
+
+# Delete multiple restrictions
+bb branch restriction delete 123456 654321
+
+# Delete with confirmation
+bb branch restriction delete 123456 --dry-run
 ```
 
 ### Commits
@@ -1385,6 +1640,22 @@ bb cache clear
 ### Completion
 
 `bb` supports completion for Bash, fish, Powershell, and zsh.
+
+**Note:** Some completions, like the user nicknames of `bb group member add` and `bb group member remove`, match what you typed without regard to case: `bb group member add developers al<TAB>` proposes both `Alice` and `alfred`. The shell filters the proposed values again before showing them, and some shells do that case-sensitively by default:
+
+- Bash filters case-sensitively, unless readline is told otherwise. Add this line to your `~/.inputrc`:
+
+  ```text
+  set completion-ignore-case on
+  ```
+
+- zsh follows your completion matchers. Add this line to your `~/.zshrc` (most frameworks, like Oh My Zsh, already set it):
+
+  ```bash
+  zstyle ':completion:*' matcher-list 'm:{a-z}={A-Z}'
+  ```
+
+- fish and Powershell ignore case already, there is nothing to set up.
 
 #### Bash
 

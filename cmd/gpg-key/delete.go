@@ -17,8 +17,8 @@ var deleteCmd = &cobra.Command{
 	Aliases:           []string{"remove", "rm"},
 	Short:             "delete GPG keys by their <fingerprint>.",
 	Args:              cobra.MinimumNArgs(1),
-	ValidArgsFunction: deleteValidArgs,
-	RunE:              deleteProcess,
+	ValidArgsFunction: common.WithArgsFileCompletion(deleteValidArgs),
+	RunE:              common.WithExpandedArgs(deleteProcess),
 }
 
 var deleteOptions struct {
@@ -32,9 +32,7 @@ func init() {
 }
 
 func deleteValidArgs(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-	if len(args) != 0 {
-		return nil, cobra.ShellCompDirectiveNoFileComp
-	}
+	// Several arguments can be given, FilterValidArgs removes the ones already given
 	fingerprints, err := GetGPGKeyFingerprints(cmd.Context(), cmd)
 	if err != nil {
 		cobra.CompErrorln(err.Error())
@@ -68,9 +66,9 @@ func deleteProcess(cmd *cobra.Command, args []string) error {
 			if err != nil {
 				if profile.ShouldStopOnError(cmd) {
 					return errors.Join(errors.Errorf("Failed to delete key %s", fingerprint), err)
-				} else {
-					merr.Append(err)
 				}
+				merr.Append(err)
+				continue
 			}
 			log.Infof("Key %s deleted", fingerprint)
 		}

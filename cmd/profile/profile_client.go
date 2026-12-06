@@ -382,7 +382,8 @@ func (profile *Profile) CodeGrantCallback(resultchan chan error) http.Handler {
 func (profile *Profile) authorize(ctx context.Context) (authorization string, err error) {
 	log := logger.Must(logger.FromContext(ctx)).Child("profile", "authorize")
 
-	if err := profile.loadAccessToken(ctx); err == nil {
+	// loadAccessToken does not fail when no token is found (e.g. after "bb cache clear"), so we check we have a token
+	if err := profile.loadAccessToken(ctx); err == nil && profile.token != nil {
 		if !profile.isTokenExpired() {
 			log.Infof("Using access token for profile %s", profile.Name)
 			log.Debugf("Token expires on %s in %s", profile.token.GetExpiresOn().Format(time.RFC3339), profile.token.GetExpiresIn())
@@ -461,7 +462,12 @@ func (profile *Profile) send(ctx context.Context, cmd *cobra.Command, options *r
 
 	if strings.HasPrefix(uripath, "/") {
 		components := strings.Split(uripath, "?")
-		options.URL = apiRoot.JoinPath("2.0", components[0])
+		if strings.HasPrefix(components[0], "/1.0/") {
+			// Some endpoints (e.g. groups) are only available in the deprecated 1.0 API
+			options.URL = apiRoot.JoinPath(components[0])
+		} else {
+			options.URL = apiRoot.JoinPath("2.0", components[0])
+		}
 		if len(components) > 1 {
 			options.URL.RawQuery = components[1]
 		}

@@ -100,3 +100,28 @@ func (suite *ProfileSuite) TestGetAll_DoesNotOverwriteExistingNextParams() {
 	suite.Require().Equal("1", items[0].ID)
 	suite.Require().Equal("2", items[1].ID)
 }
+
+func (suite *ProfileSuite) TestSend_V1PathIsNotPrefixedWithV2() {
+	var gotPath, gotQuery string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotQuery = r.URL.RawQuery
+		_ = json.NewEncoder(w).Encode([]map[string]string{{"id": "1"}})
+	}))
+	defer server.Close()
+
+	apiRoot, err := url.Parse(server.URL)
+	suite.Require().NoError(err)
+	current := &profile.Profile{APIRoot: apiRoot, AccessToken: "dummy-token"}
+
+	var items []testItem
+	err = current.Get(suite.Context, &cobra.Command{}, "/1.0/groups?group=myworkspace/developers", &items)
+	suite.Require().NoError(err)
+	suite.Assert().Equal("/1.0/groups", gotPath)
+	suite.Assert().Equal("group=myworkspace/developers", gotQuery)
+	suite.Require().Len(items, 1)
+
+	err = current.Get(suite.Context, &cobra.Command{}, "/workspaces/myworkspace/projects", nil)
+	suite.Require().NoError(err)
+	suite.Assert().Equal("/2.0/workspaces/myworkspace/projects", gotPath)
+}
