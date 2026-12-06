@@ -4,6 +4,8 @@ import (
 	"fmt"
 
 	"github.com/gildas/bitbucket-cli/cmd/common"
+	grcommon "github.com/gildas/bitbucket-cli/cmd/group/common"
+	"github.com/gildas/bitbucket-cli/cmd/group/member"
 	"github.com/gildas/bitbucket-cli/cmd/profile"
 	"github.com/gildas/go-errors"
 	"github.com/gildas/go-flags"
@@ -58,7 +60,7 @@ func getProcess(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	workspace, err := getWorkspaceSlug(cmd.Context(), cmd)
+	workspace, err := grcommon.GetWorkspaceSlug(cmd.Context(), cmd)
 	if err != nil {
 		return err
 	}
@@ -77,7 +79,7 @@ func getProcess(cmd *cobra.Command, args []string) error {
 			log.Infof("No member found in group %s", group.Slug)
 			return nil
 		}
-		return profile.Print(cmd.Context(), cmd, Members(group.Members))
+		return profile.Print(cmd.Context(), cmd, member.Members(group.Members))
 	}
 	return profile.Print(cmd.Context(), cmd, *group)
 }

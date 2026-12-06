@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/gildas/bitbucket-cli/cmd/common"
+	grcommon "github.com/gildas/bitbucket-cli/cmd/group/common"
 	"github.com/gildas/bitbucket-cli/cmd/profile"
 	"github.com/gildas/go-errors"
 	"github.com/gildas/go-logger"
@@ -45,7 +46,7 @@ func deleteProcess(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	workspace, err := getWorkspaceSlug(cmd.Context(), cmd)
+	workspace, err := grcommon.GetWorkspaceSlug(cmd.Context(), cmd)
 	if err != nil {
 		return err
 	}
@@ -65,7 +66,7 @@ func deleteProcess(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			if profile.ShouldStopOnError(cmd) {
 				if deleted > 0 {
-					invalidateCachedGroups(log.ToContext(cmd.Context()), profile.Name, workspace)
+					grcommon.InvalidateCachedGroups(log.ToContext(cmd.Context()), profile.Name, workspace)
 				}
 				return errors.Join(errors.Errorf("Failed to delete group %s", groupSlug), err)
 			}
@@ -76,7 +77,7 @@ func deleteProcess(cmd *cobra.Command, args []string) error {
 		log.Infof("Group %s deleted from workspace %s", groupSlug, workspace)
 	}
 	if deleted > 0 {
-		invalidateCachedGroups(log.ToContext(cmd.Context()), profile.Name, workspace)
+		grcommon.InvalidateCachedGroups(log.ToContext(cmd.Context()), profile.Name, workspace)
 	}
 
 	if !merr.IsEmpty() && profile.ShouldWarnOnError(cmd) {

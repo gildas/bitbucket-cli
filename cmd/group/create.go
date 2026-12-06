@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/gildas/bitbucket-cli/cmd/common"
+	grcommon "github.com/gildas/bitbucket-cli/cmd/group/common"
 	"github.com/gildas/bitbucket-cli/cmd/profile"
 	"github.com/gildas/go-errors"
 	"github.com/gildas/go-flags"
@@ -46,7 +47,7 @@ func createProcess(cmd *cobra.Command, args []string) (err error) {
 		return err
 	}
 
-	workspace, err := getWorkspaceSlug(cmd.Context(), cmd)
+	workspace, err := grcommon.GetWorkspaceSlug(cmd.Context(), cmd)
 	if err != nil {
 		return err
 	}
@@ -71,7 +72,7 @@ func createProcess(cmd *cobra.Command, args []string) (err error) {
 		return errors.Join(errors.Errorf("Failed to create group %s", createOptions.Name), err)
 	}
 	// The group exists now, even if setting its permission or auto-add fails below
-	invalidateCachedGroups(log.ToContext(cmd.Context()), profile.Name, workspace)
+	grcommon.InvalidateCachedGroups(log.ToContext(cmd.Context()), profile.Name, workspace)
 
 	// The permission and auto_add can only be set via an update
 	update := GroupUpdator{Permission: createOptions.Permission.Value}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/gildas/bitbucket-cli/cmd/common"
+	grcommon "github.com/gildas/bitbucket-cli/cmd/group/common"
 	"github.com/gildas/bitbucket-cli/cmd/profile"
 	"github.com/gildas/go-errors"
 	"github.com/gildas/go-flags"
@@ -65,7 +66,7 @@ func updateProcess(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	workspace, err := getWorkspaceSlug(cmd.Context(), cmd)
+	workspace, err := grcommon.GetWorkspaceSlug(cmd.Context(), cmd)
 	if err != nil {
 		return err
 	}
@@ -98,6 +99,6 @@ func updateProcess(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return errors.Join(errors.Errorf("Failed to update group %s", args[0]), err)
 	}
-	invalidateCachedGroups(log.ToContext(cmd.Context()), profile.Name, workspace)
+	grcommon.InvalidateCachedGroups(log.ToContext(cmd.Context()), profile.Name, workspace)
 	return profile.Print(cmd.Context(), cmd, group)
 }

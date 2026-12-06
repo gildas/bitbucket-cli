@@ -3,16 +3,13 @@ package group
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/gildas/bitbucket-cli/cmd/common"
-	"github.com/gildas/bitbucket-cli/cmd/profile"
+	grcommon "github.com/gildas/bitbucket-cli/cmd/group/common"
+	"github.com/gildas/bitbucket-cli/cmd/group/member"
 	"github.com/gildas/bitbucket-cli/cmd/user"
-	"github.com/gildas/bitbucket-cli/cmd/workspace"
 	"github.com/gildas/go-core"
-	"github.com/gildas/go-errors"
-	"github.com/gildas/go-logger"
 	"github.com/spf13/cobra"
 )
 
@@ -66,6 +63,10 @@ var columns = common.Columns[Group]{
 	{Name: "members", DefaultSorter: false, Compare: func(a, b Group) bool {
 		return len(a.Members) < len(b.Members)
 	}},
+}
+
+func init() {
+	Command.AddCommand(member.Command)
 }
 
 // GetHeaders gets the header for a table
@@ -131,102 +132,21 @@ func (group Group) String() string {
 	return group.Name
 }
 
-// getWorkspaceSlug gets the workspace slug from the command (flag, git config, or profile)
-//
-// The 1.0 API only supports lower case workspace slugs.
-func getWorkspaceSlug(context context.Context, cmd *cobra.Command) (string, error) {
-	workspaceName, err := workspace.GetWorkspaceName(context, cmd)
-	if err != nil {
-		return "", err
-	}
-	return strings.ToLower(workspaceName), nil
-}
-
 // GetGroups gets the groups of the given workspace
 //
-// The groups are cached in GroupsCache.
-//
-// The workspace slug is converted to lower case as the 1.0 API only supports lower case workspace slugs.
-func GetGroups(context context.Context, cmd *cobra.Command, workspaceSlug string) (groups []Group, err error) {
-	workspaceSlug = strings.ToLower(workspaceSlug)
-	log := logger.Must(logger.FromContext(context)).Child("group", "list", "workspace", workspaceSlug)
-
-	profile, err := profile.GetProfileFromCommand(context, cmd)
-	if err != nil {
-		return nil, err
-	}
-
-	cacheKey := groupCacheKey(profile.Name, workspaceSlug)
-	if cached, err := GroupsCache.Get(cacheKey); err == nil {
-		log.Debugf("Groups of workspace %s found in cache", workspaceSlug)
-		return slices.Clone(*cached), nil // the cached slice must not be modified by the callers
-	}
-
-	// The 1.0 API is not paginated, it returns an array of groups
-	err = profile.Get(
-		log.ToContext(context),
-		cmd,
-		fmt.Sprintf("/1.0/groups/%s/", workspaceSlug),
-		&groups,
-	)
-	if err != nil {
-		return nil, err
-	}
-	_ = GroupsCache.Set(Groups(groups), cacheKey)
-	return groups, nil
-}
-
-// invalidateCachedGroups removes the cached groups of a workspace for a profile
-//
-// It is called after a group is created or updated, so the next GetGroups fetches the groups from Bitbucket
-// instead of returning stale data. A failure is only logged, as the cache expires anyway.
-func invalidateCachedGroups(context context.Context, profileName, workspaceSlug string) {
-	log := logger.Must(logger.FromContext(context)).Child("group", "cache", "workspace", workspaceSlug)
-
-	if err := GroupsCache.Delete(groupCacheKey(profileName, workspaceSlug)); err != nil {
-		log.Warnf("Failed to invalidate the cached groups of workspace %s: %s", workspaceSlug, err)
-		return
-	}
-	log.Debugf("Invalidated the cached groups of workspace %s", workspaceSlug)
+// The groups are cached
+func GetGroups(context context.Context, cmd *cobra.Command, workspaceSlug string) ([]Group, error) {
+	return grcommon.GetGroups[Group](context, cmd, workspaceSlug)
 }
 
 // GetGroup gets a group by its slug or name from the given workspace
-//
-// The 1.0 API does not have an endpoint to get a single group,
-// and its filter endpoint (/1.0/groups?group=workspace/slug) is unreliable and omits the members,
-// so we list the groups of the workspace and look for the one we want.
-func GetGroup(context context.Context, cmd *cobra.Command, workspaceSlug, groupSlug string) (group *Group, err error) {
-	groups, err := GetGroups(context, cmd, workspaceSlug)
-	if err != nil {
-		return nil, err
-	}
-	for _, group := range groups {
-		if strings.EqualFold(group.Slug, groupSlug) || strings.EqualFold(group.Name, groupSlug) {
-			return &group, nil
-		}
-	}
-	return nil, errors.NotFound.With("group", groupSlug)
+func GetGroup(context context.Context, cmd *cobra.Command, workspaceSlug, groupSlug string) (*Group, error) {
+	return grcommon.GetGroup[Group](context, cmd, workspaceSlug, groupSlug)
 }
 
 // GetGroupSlugs gets the slugs of the groups in the workspace given in the command
-func GetGroupSlugs(context context.Context, cmd *cobra.Command, args []string, toComplete string) (slugs []string, err error) {
-	log := logger.Must(logger.FromContext(context)).Child("group", "slugs")
-
-	workspace, err := getWorkspaceSlug(context, cmd)
-	if err != nil {
-		log.Warnf("No workspace given")
-		return
-	}
-
-	log.Infof("Getting all groups from workspace %s", workspace)
-	groups, err := GetGroups(context, cmd, workspace)
-	if err != nil {
-		log.Errorf("Failed to get groups", err)
-		return
-	}
-	slugs = core.Map(groups, func(group Group) string { return group.Slug })
-	core.Sort(slugs, func(a, b string) bool { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) == -1 })
-	return slugs, nil
+func GetGroupSlugs(context context.Context, cmd *cobra.Command, args []string, toComplete string) ([]string, error) {
+	return grcommon.GetGroupSlugs(context, cmd, args, toComplete)
 }
 
 // disableUnsupportedFlags disables the flags that are not supported by the group command

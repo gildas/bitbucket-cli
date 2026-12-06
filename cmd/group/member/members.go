@@ -1,4 +1,4 @@
-package group
+package member
 
 import (
 	"github.com/gildas/bitbucket-cli/cmd/user"

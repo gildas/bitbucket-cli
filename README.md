@@ -558,6 +558,33 @@ bb group delete developers testers
 
 Groups are identified by their slug, which Bitbucket builds from the group's name by converting spaces to dashes and lowercasing the text.
 
+#### Group Members
+
+You can list the members of a group with the `bb group member list` command (alias: `ls`):
+
+```bash
+bb group member list developers
+bb group member list developers --columns name,nickname,account --sort name
+```
+
+You can add a workspace member to a group with the `bb group member add` command:
+
+```bash
+bb group member add developers jdoe
+```
+
+You can remove a member from a group with the `bb group member remove` command (aliases: `delete`, `del`, `rm`):
+
+```bash
+bb group member remove developers jdoe
+```
+
+The user can be given by their Account ID, UUID, nickname, or display name (quote it if it contains spaces). `bb group member add` only accepts users who are members of the workspace, and does nothing if the user is already in the group.
+
+The group slug and the user are dynamically auto-completed: `bb group member add` proposes the workspace members who are not in the group yet, and `bb group member remove` proposes the members of the group. Users are completed by their nickname, without regard to case (see [Completion](#completion) for the shell settings this needs).
+
+Adding or removing a member refreshes the groups kept in the cache, so `bb group get --members` shows the change right away.
+
 ### Projects
 
 You can list projects with the `bb project list` command:
@@ -1613,6 +1640,22 @@ bb cache clear
 ### Completion
 
 `bb` supports completion for Bash, fish, Powershell, and zsh.
+
+**Note:** Some completions, like the user nicknames of `bb group member add` and `bb group member remove`, match what you typed without regard to case: `bb group member add developers al<TAB>` proposes both `Alice` and `alfred`. The shell filters the proposed values again before showing them, and some shells do that case-sensitively by default:
+
+- Bash filters case-sensitively, unless readline is told otherwise. Add this line to your `~/.inputrc`:
+
+  ```text
+  set completion-ignore-case on
+  ```
+
+- zsh follows your completion matchers. Add this line to your `~/.zshrc` (most frameworks, like Oh My Zsh, already set it):
+
+  ```bash
+  zstyle ':completion:*' matcher-list 'm:{a-z}={A-Z}'
+  ```
+
+- fish and Powershell ignore case already, there is nothing to set up.
 
 #### Bash
 
