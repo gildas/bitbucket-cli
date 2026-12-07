@@ -316,7 +316,7 @@ $(BIN_DIR)/$(PACKAGE)-$(VERSION)-$(REVISION).aarch64.rpm: packaging/nfpm.yaml $(
 
 $(BIN_DIR)/$(PACKAGE)_$(VERSION)_amd64.snap: packaging/snap/snapcraft.yaml
 	$Q $(RM) $@
-	$Q (cd packaging && snapcraft pack)
+	$Q (cd packaging && snapcraft clean bb && snapcraft pack)
 	$Q $(MOVE) packaging/$(@F) $(@D)
 
 $(BIN_DIR)/$(PACKAGE).$(VERSION).nupkg: packaging/chocolatey/$(PACKAGE).$(VERSION).nupkg
