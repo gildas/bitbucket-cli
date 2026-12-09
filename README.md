@@ -307,6 +307,14 @@ bb profile authorize myprofile
 
 You can also use the `--verbose` to get some information about the authorization process.
 
+If `bb` cannot open a browser (e.g., in an SSH session without X11 forwarding, or in WSL without interop), it prints the authorization URL so you can open it yourself, and keeps waiting for Bitbucket to call back. When you are connected via SSH and open the URL in a browser on your local computer, Bitbucket redirects that browser to `http://localhost:<callback-port>` on your local computer, so you need to forward that port to the remote host first:
+
+```bash
+ssh -L 8080:localhost:8080 remote-host
+```
+
+If Bitbucket answers with `redirect_uri is invalid`, check the `Callback URL` of your OAuth consumer: it must be `http://localhost:<callback-port>` and the consumer must not be a private consumer.
+
 Profiles support the following authentications:
 
 - [OAuth 2.0 with Authorization Code Grant](https://developer.atlassian.com/cloud/bitbucket/rest/intro/#1--authorization-code-grant--4-1-) with the `--client-id`, `--client-secret`, and `--callback-port` flags. See the [Setting Up an OAUTH 2.0 Profile](#setting-up-oauth-20) section for more information about how to create an OAuth client and authorize the profile.
