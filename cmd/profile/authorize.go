@@ -76,8 +76,6 @@ func authorizeProcess(cmd *cobra.Command, args []string) (err error) {
 	}()
 
 	// Open the browser to the Authorization Code Grant URL
-	fmt.Fprintf(cmd.OutOrStdout(), "Opening browser to authorize profile %s...\n", profile.Name)
-	spinner := spinner.New(spinner.CharSets[11], 100*time.Millisecond)
 	bitbucketAuthURL := url.URL{
 		Scheme: "https",
 		Host:   "bitbucket.org",
@@ -87,17 +85,23 @@ func authorizeProcess(cmd *cobra.Command, args []string) (err error) {
 			"client_id":     {profile.ClientID},
 		}.Encode(),
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "\nIf you are not redirected automatically, please open the following URL in your browser:\n%s\n\n", bitbucketAuthURL.String())
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Opening browser to authorize profile %s...\n", profile.Name)
+	if err := openBrowser(ctx, bitbucketAuthURL); err != nil {
+		// Not being able to open a browser is not fatal, the user can still open the URL manually
+		log.Warnf("Failed to open browser: %v", err)
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Could not open a browser: %v\n", err)
+	}
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "\nIf you are not redirected automatically, please open the following URL in your browser:\n%s\n\n", bitbucketAuthURL.String())
+	if _, isSSH := os.LookupEnv("SSH_CONNECTION"); isSSH {
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "You are connected via SSH. If your browser runs on your local computer, Bitbucket will redirect it to http://localhost:%d on that computer,\n", profile.CallbackPort)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "so forward that port to this host first, e.g.: ssh -L %d:localhost:%d <this-host>\n\n", profile.CallbackPort, profile.CallbackPort)
+	}
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Waiting for Bitbucket to call back on port %d (press Ctrl+C to abort)...\n", profile.CallbackPort)
+	spinner := spinner.New(spinner.CharSets[11], 100*time.Millisecond)
 	spinner.Reverse()
 	_ = spinner.Color("blue", "bold")
 	spinner.Start()
 	defer spinner.Stop()
-
-	err = openBrowser(ctx, bitbucketAuthURL)
-	if err != nil {
-		log.Errorf("Failed to open browser", err)
-		return err
-	}
 
 	// Wait until the user stops the server by pressing Ctrl+C
 	results := <-resultchan
@@ -118,43 +122,15 @@ func authorizeProcess(cmd *cobra.Command, args []string) (err error) {
 // openBrowser opens the specified URL in the default web browser
 func openBrowser(ctx context.Context, url url.URL) error {
 	log := logger.Must(logger.FromContext(ctx)).Child("authorize", "openBrowser")
-	var cmd string
-	var args []string
 
-	switch runtime.GOOS {
-	case "linux":
-		cmd = "xdg-open"
-		if _, exists := os.LookupEnv("SSH_CONNECTION"); exists {
-			return errors.New("Cannot open browser in SSH session")
-		}
-		if common.IsWSL() {
-			// If the flag interop=true is not set in /etc/wsl.conf, return an error
-			if content, err := os.ReadFile("/etc/wsl.conf"); err == nil {
-				if data, err := ini.Load(content); err == nil {
-					if section, err := data.GetSection("interop"); err == nil {
-						if key, err := section.GetKey("enabled"); err == nil {
-							if strings.ToLower(key.String()) != "true" {
-								return errors.New("Cannot open browser in WSL without interop enabled")
-							}
-						}
-					}
-				}
-			}
-			cmd = "cmd.exe"
-			args = append(args, "/C", "start")
-			args = append(args, `"`+url.String()+`"`)
-		} else {
-			args = append(args, url.String())
-		}
-	case "windows":
-		cmd = "rundll32"
-		args = append(args, "url.dll,FileProtocolHandler")
-		args = append(args, url.String())
-	case "darwin":
-		cmd = "open"
-		args = append(args, url.String())
-	default:
-		return fmt.Errorf("unsupported platform")
+	cmd, args, err := browserCommand(browserEnvironment{
+		GOOS:      runtime.GOOS,
+		LookupEnv: os.LookupEnv,
+		IsWSL:     common.IsWSL,
+		ReadFile:  os.ReadFile,
+	}, url)
+	if err != nil {
+		return err
 	}
 
 	log.Infof("Opening browser with command: %s %s", cmd, strings.Join(args, " "))
@@ -168,4 +144,60 @@ func openBrowser(ctx context.Context, url url.URL) error {
 		return err
 	}
 	return nil
+}
+
+// browserEnvironment describes the environment browserCommand runs in
+type browserEnvironment struct {
+	GOOS      string
+	LookupEnv func(key string) (string, bool)
+	IsWSL     func() bool
+	ReadFile  func(path string) ([]byte, error)
+}
+
+// browserCommand computes the command and arguments to open the given URL in a browser
+func browserCommand(env browserEnvironment, url url.URL) (cmd string, args []string, err error) {
+	switch env.GOOS {
+	case "linux":
+		_, isSSH := env.LookupEnv("SSH_CONNECTION")
+		if env.IsWSL() {
+			if isSSH {
+				// cmd.exe would open the browser on the Windows host, not on the user's computer
+				return "", nil, errors.New("Cannot open browser in SSH session")
+			}
+			// If the flag interop=true is not set in /etc/wsl.conf, return an error
+			if content, err := env.ReadFile("/etc/wsl.conf"); err == nil {
+				if data, err := ini.Load(content); err == nil {
+					if section, err := data.GetSection("interop"); err == nil {
+						if key, err := section.GetKey("enabled"); err == nil {
+							if strings.ToLower(key.String()) != "true" {
+								return "", nil, errors.New("Cannot open browser in WSL without interop enabled")
+							}
+						}
+					}
+				}
+			}
+			return "cmd.exe", []string{"/C", "start", `"` + url.String() + `"`}, nil
+		}
+		if isSSH && !hasDisplay(env) {
+			// Without X11 forwarding or Wayland, there is no way to show a browser
+			return "", nil, errors.New("Cannot open browser in SSH session without a display")
+		}
+		return "xdg-open", []string{url.String()}, nil
+	case "windows":
+		return "rundll32", []string{"url.dll,FileProtocolHandler", url.String()}, nil
+	case "darwin":
+		return "open", []string{url.String()}, nil
+	default:
+		return "", nil, fmt.Errorf("unsupported platform")
+	}
+}
+
+// hasDisplay tells if a graphical display (X11 or Wayland) is available
+func hasDisplay(env browserEnvironment) bool {
+	for _, key := range []string{"DISPLAY", "WAYLAND_DISPLAY"} {
+		if value, found := env.LookupEnv(key); found && len(value) > 0 {
+			return true
+		}
+	}
+	return false
 }
