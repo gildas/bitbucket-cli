@@ -102,6 +102,8 @@ else
       OSARCH = amd64
     else ifeq ($(OSARCH), aarch64)
       OSARCH = arm64
+    else ifeq ($(OSARCH), arm)
+      OSARCH = arm64
     endif
     include Makefile.linux
   else ifeq ($(OSTYPE),)
