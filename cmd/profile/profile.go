@@ -441,6 +441,8 @@ func (profile Profile) Print(context context.Context, cmd *cobra.Command, payloa
 		return profile.PrintCSV(context, cmd, payload)
 	case "tsv":
 		return profile.PrintTSV(context, cmd, payload)
+	case "value":
+		return profile.PrintValue(context, cmd, payload)
 	case "table":
 		fallthrough
 	default:
@@ -562,6 +564,33 @@ func (profile Profile) PrintTable(context context.Context, cmd *cobra.Command, p
 		return errors.ArgumentInvalid.With("payload", "not a tableable")
 	}
 	table.Render()
+	return nil
+}
+
+// PrintValue prints the given payload to the console as value
+func (profile Profile) PrintValue(context context.Context, cmd *cobra.Command, payload any) error {
+	log := logger.Must(logger.FromContext(context))
+
+	log.Debugf("Printing payload as value")
+	writer := csv.NewWriter(os.Stdout)
+	writer.Comma = ' '
+	defer writer.Flush()
+
+	switch actual := payload.(type) {
+	case common.Tableable:
+		headers := actual.GetHeaders(cmd)
+		_ = writer.Write(actual.GetRow(headers))
+	case common.Tableables:
+		log.Debugf("Payload is a slice of %d elements", actual.Size())
+		if actual.Size() > 0 {
+			headers := actual.GetHeaders(cmd)
+			for i := 0; i < actual.Size(); i++ {
+				_ = writer.Write(actual.GetRowAt(i, headers))
+			}
+		}
+	default:
+		return errors.ArgumentInvalid.With("payload", "not a tableable")
+	}
 	return nil
 }
 
