@@ -3,21 +3,30 @@ package profile
 import (
 	"github.com/gildas/bitbucket-cli/cmd/common"
 	"github.com/gildas/go-errors"
+	"github.com/gildas/go-flags"
 	"github.com/gildas/go-logger"
 	"github.com/spf13/cobra"
 )
 
 var whichCmd = &cobra.Command{
 	Use:     "which",
+	Aliases: []string{"current", "active", "me"},
 	Short:   "display the current profile name",
 	Args:    cobra.NoArgs,
 	PreRunE: disableUnsupportedFlags,
 	RunE:    whichProcess,
 }
 
+var whichOptions struct {
+	Columns *flags.EnumSliceFlag
+}
+
 func init() {
 	Command.AddCommand(whichCmd)
 
+	whichOptions.Columns = flags.NewEnumSliceFlagWithAllAllowed(columns.Columns()...)
+	whichCmd.Flags().Var(whichOptions.Columns, "columns", "Comma-separated list of columns to display")
+	_ = whichCmd.RegisterFlagCompletionFunc(whichOptions.Columns.CompletionFunc("columns"))
 	whichCmd.SetHelpFunc(hideUnsupportedFlags)
 }
 
