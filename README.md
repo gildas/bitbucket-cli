@@ -206,6 +206,7 @@ The following formats are supported:
 - `yaml`: YAML
 - `tsv`: TSV
 - `table`: Table
+- `value`: displays the value(s) of the selected column(s) separated by a space
 
 For example:
 
@@ -357,6 +358,18 @@ Or:
 bb profile which
 ```
 
+The `which` command also accepts `--columns` to select which profile fields to display. For example, to display only the current profile's name:
+
+```bash
+bb profile which --columns name
+```
+
+You can combine the `--columns` and `--output` flags to display the current profile's name:
+
+```bash
+bb profile which --columns name --output value
+```
+
 You can update a profile with the `bb profile update` command:
 
 ```bash
@@ -476,6 +489,12 @@ You can list workspaces with the `bb workspace list` command:
 
 ```bash
 bb workspace list
+```
+
+You can get the current workspace with the `bb workspace current` command:
+
+```bash
+bb workspace current
 ```
 
 You can also get the details of a workspace with the `bb workspace get` or `bb workspace show` command:
@@ -677,6 +696,12 @@ bb repo list \
 ```
 
 All filterers are optional and combined with an AND operator.
+
+You can get the current repository with the `bb repo current` command:
+
+```bash
+bb repo current
+```
 
 You can also get the details of a repository with the `bb repo get` or `bb repo show` command:
 
