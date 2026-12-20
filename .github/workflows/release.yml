@@ -1,0 +1,231 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-version:
+    name: Check version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compare the tag with version.go
+        run: |
+          version=$(awk -F '"' '/^var VERSION = "/ {print $2}' version.go)
+          if [[ -z "$version" ]]; then
+            echo "::error::Could not read the version from version.go"
+            exit 1
+          fi
+          if [[ "$GITHUB_REF" == refs/tags/* && "v$version" != "$GITHUB_REF_NAME" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in version.go"
+            exit 1
+          fi
+
+  build:
+    name: Build ${{ matrix.platform }}/${{ matrix.arch }}
+    needs: check-version
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [darwin, linux, windows]
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install Linux packaging tools
+        if: matrix.platform == 'linux'
+        run: |
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.35.2
+          go install github.com/hairyhenderson/gomplate/v4/cmd/gomplate@v4.0.0-pre-1
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Install Windows archive tools
+        if: matrix.platform == 'windows'
+        run: sudo apt-get update && sudo apt-get install -y p7zip-full zip
+
+      - name: Build and package
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          ARCH: ${{ matrix.arch }}
+          GOFLAGS: -mod=readonly
+        run: |
+          version=$(awk -F '"' '/^var VERSION = "/ {print $2}' version.go)
+          case "$PLATFORM" in
+            darwin)
+              targets=("bin/bitbucket-cli_${version}_darwin_${ARCH}.tar.gz")
+              ;;
+            linux)
+              if [[ "$ARCH" == amd64 ]]; then rpm_arch=x86_64; else rpm_arch=aarch64; fi
+              targets=(
+                "bin/bitbucket-cli_${version}_linux_${ARCH}.tar.gz"
+                "bin/bitbucket-cli_${version}-1_${ARCH}.deb"
+                "bin/bitbucket-cli-${version}-1.${rpm_arch}.rpm"
+              )
+              ;;
+            windows)
+              targets=(
+                "bin/bitbucket-cli-${version}-windows-${ARCH}.zip"
+                "bin/bitbucket-cli-${version}-windows-${ARCH}.7z"
+              )
+              ;;
+          esac
+          make BRANCH="$GITHUB_REF_NAME" VERSION="$version" \
+            SHELL=/bin/bash '.SHELLFLAGS=-o pipefail -c' "${targets[@]/#/$PWD/}"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bitbucket-cli-${{ matrix.platform }}-${{ matrix.arch }}
+          path: |
+            bin/*.tar.gz
+            bin/*.zip
+            bin/*.7z
+            bin/*.deb
+            bin/*.rpm
+          if-no-files-found: error
+
+  release:
+    name: Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Protect existing Windows archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            assets=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name')
+            mkdir -p existing
+            for archive in dist/*-windows-*.7z; do
+              name=${archive##*/}
+              if grep -Fxq -- "$name" <<< "$assets"; then
+                gh release download "$GITHUB_REF_NAME" --pattern "$name" --dir existing
+                if ! cmp -s "$archive" "existing/$name"; then
+                  echo "::error::Existing release asset $name differs; replacing it could invalidate a published Chocolatey package"
+                  exit 1
+                fi
+              fi
+            done
+          fi
+
+      - name: Compute checksums
+        run: cd dist && sha256sum -- * > SHA256SUMS
+
+      - name: Create the release and attach the binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+          fi
+
+  chocolatey:
+    name: Publish to Chocolatey
+    needs: release
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Check Chocolatey API key
+        env:
+          CHOCOLATEY_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}
+        run: |
+          if [[ -z "$CHOCOLATEY_API_KEY" ]]; then
+            echo "::error::Set the CHOCOLATEY_API_KEY repository secret to publish to Chocolatey"
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: bitbucket-cli-windows-*
+          path: bin
+          merge-multiple: true
+
+      - name: Build Chocolatey package
+        run: |
+          version=$(awk -F '"' '/^var VERSION = "/ {print $2}' version.go)
+          make BRANCH="$GITHUB_REF_NAME" VERSION="$version" \
+            -o "$PWD/bin/bitbucket-cli-${version}-windows-amd64.7z" \
+            -o "$PWD/bin/bitbucket-cli-${version}-windows-arm64.7z" \
+            __archive_chocolatey__
+
+      - name: Publish Chocolatey package
+        env:
+          CHOCOLATEY_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}
+        run: |
+          version=$(awk -F '"' '/^var VERSION = "/ {print $2}' version.go)
+          docker run --rm -v "$PWD/packaging/chocolatey:/work" -w /work chocolatey/choco \
+            choco push "bitbucket-cli.${version}.nupkg" --yes \
+            --source https://push.chocolatey.org/ --api-key "$CHOCOLATEY_API_KEY"
+
+  snap:
+    name: Publish snap (${{ matrix.arch }})
+    needs: release
+    if: startsWith(github.ref, 'refs/tags/')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check Snap Store credentials
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        run: |
+          if [[ -z "$SNAPCRAFT_STORE_CREDENTIALS" ]]; then
+            echo "::error::Set the SNAPCRAFT_STORE_CREDENTIALS repository secret to publish to the Snap Store"
+            exit 1
+          fi
+
+      - name: Prepare Snapcraft project
+        id: prepare_snapcraft
+        run: ln -s packaging/snap/snapcraft.yaml snapcraft.yaml
+
+      - uses: snapcore/action-build@v1
+        id: build
+        with:
+          snapcraft-args: --build-for=${{ matrix.arch }}
+
+      - uses: snapcore/action-publish@v1
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        with:
+          snap: ${{ steps.build.outputs.snap }}
+          release: latest/edge
+
+      - name: Remove temporary Snapcraft link
+        if: ${{ always() && steps.prepare_snapcraft.outcome == 'success' }}
+        run: rm -f -- snapcraft.yaml
