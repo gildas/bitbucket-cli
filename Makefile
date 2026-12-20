@@ -316,16 +316,18 @@ $(BIN_DIR)/$(PACKAGE)-$(VERSION)-$(REVISION).x86_64.rpm: packaging/nfpm.yaml $(B
 $(BIN_DIR)/$(PACKAGE)-$(VERSION)-$(REVISION).aarch64.rpm: packaging/nfpm.yaml $(BIN_DIR)/linux/arm64/$(PROJECT)
 	$Q PLATFORM=linux/arm64 $(GOMPLATE) --file packaging/nfpm.yaml | $(NFPM) package --config - --target $(@D) --packager rpm
 
-$(BIN_DIR)/$(PACKAGE)_$(VERSION)_amd64.snap: packaging/snap/snapcraft.yaml
+$(BIN_DIR)/$(PACKAGE)_$(VERSION)_amd64.snap: packaging/snap/snapcraft.yaml | $(BIN_DIR)
 	$Q $(RM) $@
-	$Q (cd packaging && snapcraft clean bb && snapcraft pack)
-	$Q $(MOVE) packaging/$(@F) $(@D)
+	$Q ln -s packaging/snap/snapcraft.yaml snapcraft.yaml && \
+		trap 'rm -f -- snapcraft.yaml' EXIT && \
+		snapcraft clean bb && snapcraft pack --build-for=amd64
+	$Q $(MOVE) $(@F) $(@D)
 
 $(BIN_DIR)/$(PACKAGE).$(VERSION).nupkg: packaging/chocolatey/$(PACKAGE).$(VERSION).nupkg
 	$Q $(COPY) $< $(@D)
 
 packaging/chocolatey/$(PACKAGE).$(VERSION).nupkg: packaging/chocolatey/$(PACKAGE).nuspec packaging/chocolatey/tools/chocolateyinstall.ps1 packaging/chocolatey/tools/VERIFICATION.txt packaging/chocolatey/tools/$(PACKAGE)-$(VERSION)-windows-amd64.7z packaging/chocolatey/tools/$(PACKAGE)-$(VERSION)-windows-arm64.7z
-	$Q $(DOCKER) run --rm -v $(PWD)/packaging/chocolatey:/work -w /work chocolatey/choco choco pack
+	$Q $(DOCKER) run --rm -v $(PWD)/packaging/chocolatey:/work -w /work chocolatey/choco choco pack --version $(VERSION)
 packaging/chocolatey/tools/$(PACKAGE)-$(VERSION)-windows-amd64.7z: $(BIN_DIR)/$(PACKAGE)-$(VERSION)-windows-amd64.7z
 	$Q $(COPY) $< $@
 packaging/chocolatey/tools/$(PACKAGE)-$(VERSION)-windows-arm64.7z: $(BIN_DIR)/$(PACKAGE)-$(VERSION)-windows-arm64.7z
