@@ -348,6 +348,15 @@ func (profile *Profile) LoadSecrets(ctx context.Context) (err error) {
 	return profile.loadAccessToken(ctx)
 }
 
+// withoutSecrets gets a copy of this profile that can be displayed
+func (profile Profile) withoutSecrets() *Profile {
+	profile.Password = ""
+	profile.ClientSecret = ""
+	profile.AccessToken = ""
+	profile.token = nil
+	return &profile
+}
+
 // Update updates this profile with the given one
 func (profile *Profile) Update(other Profile) error {
 	if len(other.Name) > 0 {

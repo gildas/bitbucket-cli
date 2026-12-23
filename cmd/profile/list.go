@@ -62,9 +62,7 @@ func listProcess(cmd *cobra.Command, args []string) (err error) {
 		if listOptions.ShowSecrets {
 			_ = profile.LoadSecrets(ctx)
 		} else { // remove secrets from the profile before printing
-			profile.ClientSecret = ""
-			profile.Password = ""
-			profile.AccessToken = ""
+			profile = profile.withoutSecrets()
 		}
 		return profile
 	})

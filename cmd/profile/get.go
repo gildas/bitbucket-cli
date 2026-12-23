@@ -62,7 +62,13 @@ func getProcess(cmd *cobra.Command, args []string) (err error) {
 			common.Verbose(ctx, cmd, "No profile is currently configured")
 			return nil
 		}
-		return Current.Print(ctx, cmd, Current)
+		if getOptions.ShowSecrets {
+			if err := Current.LoadSecrets(ctx); err != nil {
+				return err
+			}
+			return Current.Print(ctx, cmd, Current)
+		}
+		return Current.Print(ctx, cmd, Current.withoutSecrets())
 	}
 
 	if len(args) == 0 {
@@ -91,9 +97,7 @@ func getProcess(cmd *cobra.Command, args []string) (err error) {
 	if getOptions.ShowSecrets {
 		_ = profile.LoadSecrets(ctx)
 	} else { // remove secrets from the profile before printing
-		profile.ClientSecret = ""
-		profile.Password = ""
-		profile.AccessToken = ""
+		profile = profile.withoutSecrets()
 	}
 	if len(Profiles) == 1 {
 		profile.Default = true
