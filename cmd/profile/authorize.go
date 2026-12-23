@@ -63,14 +63,9 @@ func authorizeProcess(cmd *cobra.Command, args []string) (err error) {
 		return nil
 	}
 	// Start a web server to listen for the Authorization Code Grant
-	// It listens on the loopback address only, other computers must not reach it
 	state := rand.Text()
 	resultchan := make(chan error)
-	server := &http.Server{
-		Addr:              fmt.Sprintf("127.0.0.1:%d", profile.CallbackPort),
-		Handler:           log.HttpHandler()(profile.CodeGrantCallback(state, resultchan)),
-		ReadHeaderTimeout: 10 * time.Second,
-	}
+	server := profile.newCallbackServer(log, state, resultchan)
 
 	go func() {
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -118,6 +113,17 @@ func authorizeProcess(cmd *cobra.Command, args []string) (err error) {
 	}
 	spinner.FinalMSG = "Authorization process completed successfully\n"
 	return nil
+}
+
+// newCallbackServer creates the web server that receives the Authorization Code Grant
+//
+// It listens on the loopback address only, other computers must not reach it.
+func (profile *Profile) newCallbackServer(log *logger.Logger, state string, resultchan chan error) *http.Server {
+	return &http.Server{
+		Addr:              fmt.Sprintf("127.0.0.1:%d", profile.CallbackPort),
+		Handler:           log.HttpHandler()(profile.CodeGrantCallback(state, resultchan)),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
 }
 
 // openBrowser opens the specified URL in the default web browser

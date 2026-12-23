@@ -57,10 +57,10 @@ func (profile *Profile) loadAccessToken(ctx context.Context) (err error) {
 		// Load the access token from the vault in case this is an API Token
 		log.Debugf("Looking for access token in the vault for profile %s", profile.Name)
 		if credential, err := profile.GetCredentialFromVault(profile.VaultKey, profile.Name); err == nil {
-			profile.AccessToken = credential.Password
+			// Do not copy it in profile.AccessToken: profile update would then save it in plain text
 			log.Infof("Loaded Repository/Project/Workspace Access Token for profile %s from the vault", profile.Name)
 			profile.token = &Token{
-				AccessToken: profile.AccessToken,
+				AccessToken: credential.Password,
 				ExpiresOn:   core.Timestamp(time.Now().Add(100 * 365 * 24 * time.Hour)), // Loaded Access Tokens never expire
 			}
 			return nil
@@ -70,6 +70,19 @@ func (profile *Profile) loadAccessToken(ctx context.Context) (err error) {
 		}
 	}
 	return err
+}
+
+// deleteCachedAccessToken deletes the access token from the cache
+func (profile *Profile) deleteCachedAccessToken() error {
+	profile.token = nil
+	cacheDir, err := os.UserCacheDir()
+	if err != nil {
+		return nil // Without a cache folder, there is no cached token
+	}
+	if err = os.Remove(filepath.Join(cacheDir, "bitbucket", "access-token-"+profile.Name)); err != nil && !os.IsNotExist(err) {
+		return errors.RuntimeError.Wrap(err)
+	}
+	return nil
 }
 
 // isTokenExpired tells if the token is expired
@@ -85,6 +98,10 @@ func (profile *Profile) saveAccessToken(ctx context.Context, data []byte) (acces
 	if err != nil {
 		log.Errorf("Failed to unmarshal access token data for profile %s: %v", profile.Name, err)
 		return "", err
+	}
+	if len(profile.token.AccessToken) == 0 {
+		profile.token = nil
+		return "", errors.Errorf("BitBucket did not send an access token for profile %s", profile.Name)
 	}
 
 	if cacheDir, err := os.UserCacheDir(); err == nil {

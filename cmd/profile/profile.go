@@ -345,7 +345,21 @@ func (profile *Profile) LoadSecrets(ctx context.Context) (err error) {
 		profile.Password, err = profile.GetPassword(ctx)
 		return err
 	}
-	return profile.loadAccessToken(ctx)
+	if err = profile.loadAccessToken(ctx); err == nil && profile.token != nil {
+		profile.AccessToken = profile.token.AccessToken
+	}
+	return err
+}
+
+// clearCredentials removes all the credentials from this profile
+func (profile *Profile) clearCredentials() {
+	profile.User = ""
+	profile.Password = ""
+	profile.PasswordFile = ""
+	profile.ClientID = ""
+	profile.ClientSecret = ""
+	profile.AccessToken = ""
+	profile.token = nil
 }
 
 // withoutSecrets gets a copy of this profile that can be displayed
@@ -381,13 +395,8 @@ func (profile *Profile) Update(other Profile) error {
 		profile.Password = other.Password
 	}
 	if len(other.PasswordFile) > 0 {
-		// The password file replaces all other credentials
 		profile.PasswordFile = other.PasswordFile
 		profile.Password = ""
-		profile.ClientID = ""
-		profile.ClientSecret = ""
-		profile.AccessToken = ""
-		profile.token = nil
 	}
 	if len(other.ClientID) > 0 && other.ClientID != profile.ClientID {
 		profile.ClientID = other.ClientID

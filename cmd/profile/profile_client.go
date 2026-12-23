@@ -59,7 +59,10 @@ func (profile *Profile) GetRaw(ctx context.Context, cmd *cobra.Command, uripath 
 		Accept: "*/*",
 	}
 	result, err := profile.send(ctx, cmd, options, uripath, nil)
-	return result.Reader(), err
+	if err != nil {
+		return nil, err // there might be no result at all
+	}
+	return result.Reader(), nil
 }
 
 // Put puts/updates a resource
@@ -229,6 +232,7 @@ func (profile *Profile) Download(ctx context.Context, cmd *cobra.Command, uripat
 	result, err := profile.send(ctx, cmd, options, uripath, writer)
 	if err != nil {
 		_ = writer.Close()
+		_ = os.Remove(writer.Name())
 		return err
 	}
 	if err = writer.Close(); err != nil {
@@ -510,6 +514,9 @@ func (profile *Profile) send(ctx context.Context, cmd *cobra.Command, options *r
 
 	// Do not use options.Authorization, go-request would write it in the logs at TRACE level
 	var authorization string
+	if len(profile.PasswordFile) > 0 && len(profile.User) == 0 {
+		return nil, errors.Errorf("Profile %s has a password file but no user", profile.Name)
+	}
 	if len(profile.User) > 0 {
 		password, err := profile.GetPassword(ctx)
 		if err != nil {

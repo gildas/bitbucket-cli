@@ -122,6 +122,9 @@ func updateProcess(cmd *cobra.Command, args []string) (err error) {
 		return nil
 	}
 
+	if cmd.Flags().Changed("password-file") && len(updateOptions.PasswordFile) == 0 {
+		return errors.ArgumentMissing.With("password-file", "The path of the password file is empty")
+	}
 	if len(updateOptions.PasswordFile) > 0 {
 		if updateOptions.PasswordFile, err = filepath.Abs(updateOptions.PasswordFile); err != nil {
 			return errors.RuntimeError.Wrap(err)
@@ -129,14 +132,11 @@ func updateProcess(cmd *cobra.Command, args []string) (err error) {
 		if _, err = readPasswordFile(updateOptions.PasswordFile); err != nil {
 			return err
 		}
-	} else if len(profile.PasswordFile) > 0 {
-		if updateOptions.ToVault {
-			return errors.Errorf("Profile %s uses a password file, provide its password with --user and --password to store it in the vault", profile.Name)
-		}
-		if len(updateOptions.Password) > 0 || len(updateOptions.ClientID) > 0 || len(updateOptions.AccessToken) > 0 {
-			log.Infof("Profile %s does not use its password file anymore", profile.Name)
-			profile.PasswordFile = ""
-		}
+	} else if len(profile.PasswordFile) > 0 && updateOptions.ToVault {
+		return errors.Errorf("Profile %s uses a password file, provide its password with --user and --password to store it in the vault", profile.Name)
+	}
+	if runtime.GOOS != "windows" && len(profile.VaultKey) == 0 {
+		profile.VaultKey = "bitbucket-cli"
 	}
 
 	if updateOptions.ToVault {
@@ -176,11 +176,33 @@ func updateProcess(cmd *cobra.Command, args []string) (err error) {
 	}
 
 	// We need to check updates to the vault key early, so we can store the client secret and password in the vault if provided
-	if runtime.GOOS != "windows" && !cmd.Flag("vault-key").Changed {
-		if len(profile.VaultKey) == 0 {
-			profile.VaultKey = "bitbucket-cli"
-		}
+	if runtime.GOOS != "windows" && (!cmd.Flag("vault-key").Changed || len(updateOptions.VaultKey) == 0) {
 		updateOptions.VaultKey = profile.VaultKey
+	}
+
+	// A profile has one type of credentials. The previous ones must not stay, they could be used instead of the new ones
+	credentialsChanged := true
+	switch {
+	case len(updateOptions.AccessToken) > 0:
+		profile.clearCredentials()
+	case len(updateOptions.ClientID) > 0:
+		profile.clearCredentials()
+	case len(updateOptions.User) > 0 || len(updateOptions.Password) > 0 || len(updateOptions.PasswordFile) > 0:
+		user, passwordFile, password := profile.User, profile.PasswordFile, profile.Password
+		profile.clearCredentials()
+		profile.User = user
+		if len(updateOptions.Password) == 0 && len(updateOptions.PasswordFile) == 0 { // Only the user changes
+			profile.PasswordFile = passwordFile
+			profile.Password = password
+		}
+		if len(profile.User) == 0 && len(updateOptions.User) == 0 {
+			return errors.ArgumentMissing.With("user", "A user is required when using a password")
+		}
+	default:
+		credentialsChanged = false
+	}
+	if runtime.GOOS != "windows" && (credentialsChanged || updateOptions.ToVault) {
+		profile.VaultKey = updateOptions.VaultKey // The secret is stored under this key
 	}
 
 	if cmd.Flag("client-secret").Changed && len(updateOptions.ClientSecret) > 0 {
@@ -220,6 +242,13 @@ func updateProcess(cmd *cobra.Command, args []string) (err error) {
 			}
 			log.Infof("Stored access token in the vault for %s", name)
 			updateOptions.AccessToken = "" // Clear the access token from the profile
+		}
+	}
+
+	if credentialsChanged {
+		// The cached token belongs to the previous credentials
+		if err := profile.deleteCachedAccessToken(); err != nil {
+			return err
 		}
 	}
 

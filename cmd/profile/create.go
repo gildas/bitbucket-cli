@@ -97,6 +97,9 @@ func createProcess(cmd *cobra.Command, args []string) (err error) {
 	if len(createOptions.Password) > 0 && len(createOptions.User) == 0 {
 		return errors.ArgumentMissing.With("user", "A user is required when using a password")
 	}
+	if cmd.Flags().Changed("password-file") && len(createOptions.PasswordFile) == 0 {
+		return errors.ArgumentMissing.With("password-file", "The path of the password file is empty")
+	}
 	if len(createOptions.PasswordFile) > 0 {
 		if createOptions.PasswordFile, err = filepath.Abs(createOptions.PasswordFile); err != nil {
 			return errors.RuntimeError.Wrap(err)
