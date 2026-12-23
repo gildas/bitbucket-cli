@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/gildas/go-logger"
-	"github.com/joho/godotenv"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -31,7 +30,6 @@ func TestProfileSuite(t *testing.T) {
 // Suite Tools
 
 func (suite *ProfileSuite) SetupSuite() {
-	_ = godotenv.Load()
 	suite.Name = strings.TrimSuffix(reflect.TypeOf(suite).Elem().Name(), "Suite")
 	suite.Logger = logger.Create("test",
 		&logger.FileStream{

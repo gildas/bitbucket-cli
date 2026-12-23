@@ -11,7 +11,6 @@ import (
 
 	"github.com/gildas/bitbucket-cli/cmd/workspace"
 	"github.com/gildas/go-logger"
-	"github.com/joho/godotenv"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -30,7 +29,6 @@ func TestWorkspaceSuite(t *testing.T) {
 // Suite Tools
 
 func (suite *WorkspaceSuite) SetupSuite() {
-	_ = godotenv.Load()
 	suite.Name = strings.TrimSuffix(reflect.TypeOf(suite).Elem().Name(), "Suite")
 	suite.Logger = logger.Create("test",
 		&logger.FileStream{

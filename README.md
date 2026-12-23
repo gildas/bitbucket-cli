@@ -1768,12 +1768,7 @@ Or, with the `--debug` flag:
 bb --log tmp/bb.log --debug workspace list
 ```
 
-You can also set these environment variables in a `.env` file in the current directory, and `bb` will automatically load them:
-
-```bash
-LOG_DESTINATION=tmp/bb.log
-LOG_LEVEL=DEBUG
-```
+`bb` does not load `.env` files: a `.env` in an untrusted folder could otherwise redirect your credentials (through a proxy, for example) or log them.
 
 If you set the log level to DEBUG or more, `bb` will also log the source of the log message (file and line number, function name).
 

@@ -12,7 +12,6 @@ require (
 	github.com/gildas/go-request v0.9.21
 	github.com/go-git/go-git/v5 v5.19.4
 	github.com/google/uuid v1.6.0
-	github.com/joho/godotenv v1.5.1
 	github.com/kataras/tablewriter v0.0.0-20180708051242-e063d29b7c23
 	github.com/schollz/progressbar/v3 v3.19.1
 	github.com/spf13/cobra v1.10.2

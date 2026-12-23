@@ -11,7 +11,6 @@ import (
 
 	"github.com/gildas/bitbucket-cli/cmd/pipeline/step"
 	"github.com/gildas/go-logger"
-	"github.com/joho/godotenv"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -30,7 +29,6 @@ func TestPipelineStepSuite(t *testing.T) {
 // Suite Tools
 
 func (suite *PipelineStepSuite) SetupSuite() {
-	_ = godotenv.Load()
 	suite.Name = strings.TrimSuffix(reflect.TypeOf(suite).Elem().Name(), "Suite")
 	suite.Logger = logger.Create("test",
 		&logger.FileStream{
