@@ -3,6 +3,7 @@ package profile
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -62,10 +63,13 @@ func authorizeProcess(cmd *cobra.Command, args []string) (err error) {
 		return nil
 	}
 	// Start a web server to listen for the Authorization Code Grant
+	// It listens on the loopback address only, other computers must not reach it
+	state := rand.Text()
 	resultchan := make(chan error)
 	server := &http.Server{
-		Addr:    fmt.Sprintf(":%d", profile.CallbackPort),
-		Handler: log.HttpHandler()(profile.CodeGrantCallback(resultchan)),
+		Addr:              fmt.Sprintf("127.0.0.1:%d", profile.CallbackPort),
+		Handler:           log.HttpHandler()(profile.CodeGrantCallback(state, resultchan)),
+		ReadHeaderTimeout: 10 * time.Second,
 	}
 
 	go func() {
@@ -85,6 +89,7 @@ func authorizeProcess(cmd *cobra.Command, args []string) (err error) {
 		RawQuery: url.Values{
 			"response_type": {"code"},
 			"client_id":     {profile.ClientID},
+			"state":         {state},
 		}.Encode(),
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "\nIf you are not redirected automatically, please open the following URL in your browser:\n%s\n\n", bitbucketAuthURL.String())

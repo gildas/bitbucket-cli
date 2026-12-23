@@ -2,8 +2,10 @@ package profile
 
 import (
 	"context"
+	"crypto/subtle"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -235,15 +237,34 @@ func (profile *Profile) Download(ctx context.Context, cmd *cobra.Command, uripat
 	}
 	log.Debugf("Downloaded %d bytes", result.Length)
 
-	filename := result.Headers.Get("Content-Disposition")
-	if len(filename) == 0 {
-		filename = filepath.Base(uripath)
-	} else {
-		filename = strings.TrimPrefix(filename, "attachment; filename=\"")
-		filename = strings.TrimSuffix(filename, "\"")
+	filename, err := getDownloadFilename(result.Headers.Get("Content-Disposition"), uripath)
+	if err != nil {
+		_ = os.Remove(writer.Name())
+		return err
 	}
 	log.Infof("Renaming %s  into %s", writer.Name(), filepath.Join(destination, filename))
 	return errors.RuntimeError.Wrap(os.Rename(writer.Name(), filepath.Join(destination, filename)))
+}
+
+// getDownloadFilename gets the name of the file to write from the Content-Disposition header or the path of the request
+//
+// The header comes from the server, so the folders it contains are ignored.
+func getDownloadFilename(contentDisposition, uripath string) (string, error) {
+	candidates := []string{}
+	if _, params, err := mime.ParseMediaType(contentDisposition); err == nil {
+		candidates = append(candidates, params["filename"])
+	}
+	path, _, _ := strings.Cut(uripath, "?")
+	candidates = append(candidates, path)
+
+	for _, candidate := range candidates {
+		candidate = strings.ReplaceAll(candidate, "\\", "/")
+		candidate = candidate[strings.LastIndex(candidate, "/")+1:]
+		if len(candidate) > 0 && candidate != "." && candidate != ".." && !strings.ContainsAny(candidate, ":\x00") {
+			return candidate, nil
+		}
+	}
+	return "", errors.Errorf("Failed to find a valid filename for the download of %s", path)
 }
 
 // Upload uploads a resource from a source file
@@ -306,7 +327,10 @@ func (profile *Profile) getProgressWriter(size int64, description string) *progr
 	)
 }
 
-func (profile *Profile) CodeGrantCallback(resultchan chan error) http.Handler {
+// CodeGrantCallback handles the callback of the Authorization Code Grant
+//
+// The callback must have the state that was sent to BitBucket, otherwise it does not come from our authorization request.
+func (profile *Profile) CodeGrantCallback(state string, resultchan chan error) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		log := logger.Must(logger.FromContext(r.Context())).Child(nil, nil, "profile", profile.Name)
 
@@ -320,6 +344,11 @@ func (profile *Profile) CodeGrantCallback(resultchan chan error) http.Handler {
 		}
 
 		log.Infof("Received callback from BitBucket")
+		if len(state) == 0 || subtle.ConstantTimeCompare([]byte(r.URL.Query().Get("state")), []byte(state)) != 1 {
+			log.Errorf("Invalid state in the callback")
+			http.Error(w, "Invalid state in the callback", http.StatusBadRequest)
+			return
+		}
 		code := r.URL.Query().Get("code")
 		if len(code) == 0 {
 			log.Errorf("No code in the callback")
