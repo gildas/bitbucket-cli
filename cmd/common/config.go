@@ -25,7 +25,11 @@ func initializeLogger(ctx context.Context, cmd *cobra.Command) {
 
 	// Use persistent flags instead
 	if cmd.Root().PersistentFlags().Changed("log") {
-		log.ResetDestinations(cmd.Root().PersistentFlags().Lookup("log").Value.String())
+		destination := cmd.Root().PersistentFlags().Lookup("log").Value.String()
+		if destination == "none" {
+			destination = "nil" // go-logger would write to a file named "none"
+		}
+		log.ResetDestinations(destination)
 	}
 	if cmd.Root().PersistentFlags().Changed("debug") && cmd.Root().PersistentFlags().Lookup("debug").Value.String() == "true" {
 		log.SetFilterLevel(logger.DEBUG)

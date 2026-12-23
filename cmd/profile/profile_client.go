@@ -11,13 +11,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gildas/go-core"
 	"github.com/gildas/go-errors"
 	"github.com/gildas/go-logger"
 	"github.com/gildas/go-request"
 	"github.com/schollz/progressbar/v3"
 	"github.com/spf13/cobra"
 )
+
+// tokenURL is the URL to get the OAuth 2.0 tokens
+var tokenURL = &url.URL{Scheme: "https", Host: "bitbucket.org", Path: "/site/oauth2/access_token"}
 
 type PaginatedResources[T any] struct {
 	Values   []T    `json:"values"`
@@ -324,7 +326,6 @@ func (profile *Profile) CodeGrantCallback(resultchan chan error) http.Handler {
 			http.Error(w, "No code in the callback", http.StatusBadRequest)
 			return
 		}
-		log.Tracef("Received code %s", code)
 
 		// Get the client secret from the vault if it is empty
 		clientSecret, err := profile.GetClientSecret(r.Context())
@@ -337,12 +338,14 @@ func (profile *Profile) CodeGrantCallback(resultchan chan error) http.Handler {
 
 		log.Infof("Requesting authorization token for profile %s", profile.Name)
 		result, err := request.Send(&request.Options{
-			Method:        http.MethodPost,
-			Authorization: request.BasicAuthorization(profile.ClientID, clientSecret),
-			URL:           core.Must(url.Parse("https://bitbucket.org/site/oauth2/access_token")),
-			Payload:       map[string]string{"grant_type": "authorization_code", "code": code},
-			Timeout:       30 * time.Second,
-			Logger:        log,
+			Method:              http.MethodPost,
+			URL:                 tokenURL,
+			Payload:             map[string]string{"grant_type": "authorization_code", "code": code},
+			Timeout:             30 * time.Second,
+			Transport:           newAuthorizedTransport(tokenURL, request.BasicAuthorization(profile.ClientID, clientSecret)),
+			RequestBodyLogSize:  -1, // the body contains the code or the refresh token
+			ResponseBodyLogSize: -1, // the body contains the tokens
+			Logger:              log,
 		}, nil)
 		if err != nil {
 			if result != nil {
@@ -412,12 +415,14 @@ func (profile *Profile) authorize(ctx context.Context) (authorization string, er
 	}
 	log.Infof("Authorizing profile %s", profile.Name)
 	result, err := request.Send(&request.Options{
-		Method:        http.MethodPost,
-		Authorization: request.BasicAuthorization(profile.ClientID, clientSecret),
-		URL:           core.Must(url.Parse("https://bitbucket.org/site/oauth2/access_token")),
-		Payload:       payload,
-		Timeout:       30 * time.Second,
-		Logger:        log,
+		Method:              http.MethodPost,
+		URL:                 tokenURL,
+		Payload:             payload,
+		Timeout:             30 * time.Second,
+		Transport:           newAuthorizedTransport(tokenURL, request.BasicAuthorization(profile.ClientID, clientSecret)),
+		RequestBodyLogSize:  -1, // the body contains the code or the refresh token
+		ResponseBodyLogSize: -1, // the body contains the tokens
+		Logger:              log,
 	}, nil)
 	if err != nil {
 		if result != nil {
@@ -445,19 +450,12 @@ func (profile *Profile) authorize(ctx context.Context) (authorization string, er
 func (profile *Profile) send(ctx context.Context, cmd *cobra.Command, options *request.Options, uripath string, response any) (result *request.Content, err error) {
 	log := logger.Must(logger.FromContext(ctx)).Child(nil, strings.ToLower(options.Method))
 
-	if len(profile.User) > 0 {
-		password, err := profile.GetPassword(ctx)
-		if err != nil {
-			return nil, err
-		}
-		options.Authorization = request.BasicAuthorization(profile.User, password)
-	} else if options.Authorization, err = profile.authorize(ctx); err != nil {
-		return nil, err
-	}
-
 	apiRoot := profile.APIRoot
 	if apiRoot == nil {
 		apiRoot = &url.URL{Scheme: "https", Host: "api.bitbucket.org"}
+	}
+	if err = checkAPIRoot(apiRoot); err != nil {
+		return nil, err
 	}
 
 	if strings.HasPrefix(uripath, "/") {
@@ -472,10 +470,27 @@ func (profile *Profile) send(ctx context.Context, cmd *cobra.Command, options *r
 			options.URL.RawQuery = components[1]
 		}
 	} else {
+		// Absolute URLs come from the API responses (e.g. the next page), they must stay on the API server
 		if options.URL, err = url.Parse(uripath); err != nil {
 			return nil, err
 		}
+		if !sameOrigin(apiRoot, options.URL) {
+			return nil, errors.Errorf("Refusing to send a request to %s://%s, it is not the API server %s://%s", options.URL.Scheme, options.URL.Host, apiRoot.Scheme, apiRoot.Host)
+		}
 	}
+
+	// Do not use options.Authorization, go-request would write it in the logs at TRACE level
+	var authorization string
+	if len(profile.User) > 0 {
+		password, err := profile.GetPassword(ctx)
+		if err != nil {
+			return nil, err
+		}
+		authorization = request.BasicAuthorization(profile.User, password)
+	} else if authorization, err = profile.authorize(ctx); err != nil {
+		return nil, err
+	}
+	options.Transport = newAuthorizedTransport(apiRoot, authorization)
 
 	if options.Timeout == 0 {
 		options.Timeout = 30 * time.Second
