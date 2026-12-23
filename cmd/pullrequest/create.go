@@ -38,13 +38,14 @@ var createCmd = &cobra.Command{
 }
 
 var createOptions struct {
-	Title             string
-	Description       string
-	Source            *flags.EnumFlag
-	Destination       *flags.EnumFlag
-	Reviewers         *flags.EnumSliceFlag
-	CloseSourceBranch bool
-	Draft             bool
+	Title              string
+	Description        string
+	Source             *flags.EnumFlag
+	Destination        *flags.EnumFlag
+	Reviewers          *flags.EnumSliceFlag
+	NoDefaultReviewers bool
+	CloseSourceBranch  bool
+	Draft              bool
 }
 
 func init() {
@@ -59,8 +60,10 @@ func init() {
 	createCmd.Flags().Var(createOptions.Source, "source", "Source branch of the pullrequest")
 	createCmd.Flags().Var(createOptions.Destination, "destination", "Destination branch of the pullrequest")
 	createCmd.Flags().Var(createOptions.Reviewers, "reviewer", "Reviewer(s) of the pullrequest. Can be specified multiple times, or as a comma-separated list. Can be the user Account ID, UUID, name, or nickname. If the first reviewer is `default`, the command will try to find the default reviewers from the repository or project settings.")
+	createCmd.Flags().BoolVar(&createOptions.NoDefaultReviewers, "no-default-reviewers", false, "Do not add the default reviewers of the repository or project when no reviewer is given")
 	createCmd.Flags().BoolVar(&createOptions.CloseSourceBranch, "close-source-branch", false, "Close the source branch of the pullrequest")
 	createCmd.Flags().BoolVar(&createOptions.Draft, "draft", false, "Create the pullrequest as a draft")
+	createCmd.MarkFlagsMutuallyExclusive("reviewer", "no-default-reviewers")
 	_ = createCmd.MarkFlagRequired("title")
 	_ = createCmd.MarkFlagRequired("source")
 	_ = createCmd.RegisterFlagCompletionFunc(createOptions.Source.CompletionFunc("source"))
@@ -121,6 +124,8 @@ func createProcess(cmd *cobra.Command, args []string) (err error) {
 				fmt.Fprintf(os.Stderr, "Reviewer %s is not a member of the workspace\n", reviewer)
 			}
 		}
+	} else if createOptions.NoDefaultReviewers {
+		log.Infof("Creating the pullrequest without any reviewer")
 	} else {
 		var reviewers []reviewer.Reviewer
 

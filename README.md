@@ -1085,6 +1085,8 @@ bb pullrequest create \
 
 If the first reviewer is `default`, the command will try to get the default reviewers from the repository or project settings.
 
+If you do not use `--reviewer`, the default reviewers are added as well. Use the `--no-default-reviewers` flag to create the pull request without any reviewer.
+
 You can also set the description of the pull request with the `--description` flag, create it as a draft with the `--draft` flag, and close the source branch after the merge with the `--close-source-branch` flag.
 
 You can get the details of a pull request with the `bb pullrequest get` or `bb pullrequest show` command:
