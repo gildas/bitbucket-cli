@@ -1,8 +1,6 @@
 package profile
 
 import (
-	"fmt"
-	"os"
 	"path/filepath"
 	"runtime"
 
@@ -11,7 +9,6 @@ import (
 	"github.com/gildas/go-flags"
 	"github.com/gildas/go-logger"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
 var createCmd = &cobra.Command{
@@ -46,6 +43,7 @@ func init() {
 	createCmd.Flags().BoolVar(&createOptions.NoVault, "no-vault", false, "Do not store credentials in the vault. This will store them in plain text in the configuration file.")
 	createCmd.Flags().StringVarP(&createOptions.User, "user", "u", "", "User's name of the profile")
 	createCmd.Flags().StringVar(&createOptions.Password, "password", "", "Password of the profile")
+	createCmd.Flags().StringVar(&createOptions.PasswordFile, "password-file", "", "Path to a private file (mode 0600) that contains the password or API token of the profile. The file is read every time it is needed, the password is not stored anywhere else.")
 	createCmd.Flags().StringVar(&createOptions.ClientID, "client-id", "", "Client ID of the profile")
 	createCmd.Flags().StringVar(&createOptions.ClientSecret, "client-secret", "", "Client Secret of the profile")
 	createCmd.Flags().Uint16Var(&createOptions.CallbackPort, "callback-port", 0, "Port to listen to for the Authorization Code Grant")
@@ -61,7 +59,9 @@ func init() {
 	createCmd.Flags().BoolVar(&createOptions.Progress, "progress", false, "Show progress during upload/download operations.")
 	_ = createCmd.MarkFlagRequired("name")
 	_ = createCmd.MarkFlagFilename("default-ssh-key-file")
-	createCmd.MarkFlagsRequiredTogether("user", "password")
+	_ = createCmd.MarkFlagFilename("password-file")
+	createCmd.MarkFlagsMutuallyExclusive("password-file", "password", "client-id", "access-token")
+	createCmd.MarkFlagsMutuallyExclusive("password-file", "no-vault")
 	createCmd.MarkFlagsRequiredTogether("client-id", "client-secret")
 	createCmd.MarkFlagsMutuallyExclusive("user", "client-id", "access-token")
 	if runtime.GOOS != "windows" {
@@ -94,6 +94,17 @@ func createProcess(cmd *cobra.Command, args []string) (err error) {
 	if len(createOptions.CloneProtocol.String()) > 0 {
 		createOptions.Profile.CloneProtocol = createOptions.CloneProtocol.String()
 	}
+	if len(createOptions.Password) > 0 && len(createOptions.User) == 0 {
+		return errors.ArgumentMissing.With("user", "A user is required when using a password")
+	}
+	if len(createOptions.PasswordFile) > 0 {
+		if createOptions.PasswordFile, err = filepath.Abs(createOptions.PasswordFile); err != nil {
+			return errors.RuntimeError.Wrap(err)
+		}
+		if _, err = readPasswordFile(createOptions.PasswordFile); err != nil {
+			return err
+		}
+	}
 	log.Infof("Creating profile %s", createOptions.Name)
 	if err := createOptions.Validate(); err != nil {
 		return err
@@ -106,14 +117,10 @@ func createProcess(cmd *cobra.Command, args []string) (err error) {
 		return nil
 	}
 
-	if common.IsWSL() {
-		// For now, we do not support vaults in WSL.
-		log.Warnf("Vaults are not supported in WSL, the credentials will be stored in plain text in the configuration file")
-		createOptions.NoVault = true
-	}
-
 	// Store the client secret/password/access token in the vault if provided
-	if createOptions.NoVault {
+	if len(createOptions.PasswordFile) > 0 {
+		log.Infof("The password of profile %s stays in %s", createOptions.Name, createOptions.PasswordFile)
+	} else if createOptions.NoVault {
 		if len(createOptions.ClientID) > 0 && len(createOptions.ClientSecret) == 0 {
 			return errors.ArgumentMissing.With("clientSecret", "A client secret is required when using a client ID since it is not stored in the vault.")
 		} else if len(createOptions.User) > 0 && len(createOptions.Password) == 0 {
@@ -122,71 +129,46 @@ func createProcess(cmd *cobra.Command, args []string) (err error) {
 			return errors.ArgumentMissing.With("accessToken", "An access token is required when using a user since it is not stored in the vault")
 		}
 	} else {
-		if len(createOptions.ClientID) > 0 {
+		if common.IsWSL() {
+			return errors.New("Vaults are not supported in WSL. Use --password-file with a private file, or --no-vault to store the credentials in plain text in the configuration file")
+		}
+		switch {
+		case len(createOptions.ClientID) > 0:
 			if len(createOptions.ClientSecret) > 0 {
 				if err := createOptions.SetCredentialInVault(createOptions.VaultKey, createOptions.ClientID, createOptions.ClientSecret); err != nil {
-					log.Errorf("Failed to store client secret in the %s vault, the secret will be stored in plain text in the configuration file", createOptions.VaultKey, err)
-					fmt.Fprintf(os.Stderr, "Failed to store client secret in the %s vault, the secret will be stored in plain text in the configuration file: %s\n", createOptions.VaultKey, err)
-				} else {
-					log.Infof("Stored client secret in the %s vault for %s", createOptions.VaultKey, createOptions.ClientID)
-					createOptions.ClientSecret = "" // Clear the secret from the profile
+					return vaultStoreError("client secret", err)
 				}
-			} else {
-				if credential, err := createOptions.GetCredentialFromVault(createOptions.VaultKey, createOptions.ClientID); err == nil {
-					createOptions.ClientSecret = credential.Password
-				} else {
-					return errors.New("A client secret is required when using a client ID since it is not stored in the vault. Please provide it with --client-secret or store it in the vault with the command")
-				}
+				log.Infof("Stored client secret in the %s vault for %s", createOptions.VaultKey, createOptions.ClientID)
+				createOptions.ClientSecret = "" // Clear the secret from the profile
+			} else if _, err := createOptions.GetCredentialFromVault(createOptions.VaultKey, createOptions.ClientID); err != nil {
+				return errors.Join(errors.New("A client secret is required when using a client ID since it is not stored in the vault. Please provide it with --client-secret or store it in the vault"), err)
 			}
-		} else if len(createOptions.User) > 0 {
+		case len(createOptions.User) > 0:
 			if len(createOptions.Password) > 0 {
 				if err := createOptions.SetCredentialInVault(createOptions.VaultKey, createOptions.User, createOptions.Password); err != nil {
-					log.Errorf("Failed to store user password in the %s vault, the password will be stored in plain text in the configuration file", createOptions.VaultKey, err)
-					fmt.Fprintf(os.Stderr, "Failed to store user password in the %s vault, the password will be stored in plain text in the configuration file: %s\n", createOptions.VaultKey, err)
-				} else {
-					log.Infof("Stored user password in the %s vault for %s", createOptions.VaultKey, createOptions.User)
-					createOptions.Password = "" // Clear the password from the profile
+					return vaultStoreError("user password", err)
 				}
-			} else {
-				if credential, err := createOptions.GetCredentialFromVault(createOptions.VaultKey, createOptions.User); err == nil {
-					createOptions.Password = credential.Password
-				} else {
-					return errors.New("A password is required when using a user since it is not stored in the vault. Please provide it with --password or store it in the vault with the command")
-				}
+				log.Infof("Stored user password in the %s vault for %s", createOptions.VaultKey, createOptions.User)
+				createOptions.Password = "" // Clear the password from the profile
+			} else if _, err := createOptions.GetCredentialFromVault(createOptions.VaultKey, createOptions.User); err != nil {
+				return errors.Join(errors.New("A password is required when using a user since it is not stored in the vault. Please provide it with --password-file or --password, or store it in the vault"), err)
 			}
-		} else if len(createOptions.AccessToken) > 0 {
+		case len(createOptions.AccessToken) > 0:
 			if err := createOptions.SetCredentialInVault(createOptions.VaultKey, createOptions.Name, createOptions.AccessToken); err != nil {
-				log.Errorf("Failed to store access token in the %s vault, the token will be stored in plain text in the configuration file", createOptions.VaultKey, err)
-				fmt.Fprintf(os.Stderr, "Failed to store access token in the %s vault, the token will be stored in plain text in the configuration file: %s\n", createOptions.VaultKey, err)
-			} else {
-				log.Infof("Stored access token in the %s vault for %s", createOptions.VaultKey, createOptions.Name)
-				createOptions.AccessToken = "" // Clear the access token from the profile
+				return vaultStoreError("access token", err)
 			}
+			log.Infof("Stored access token in the %s vault for %s", createOptions.VaultKey, createOptions.Name)
+			createOptions.AccessToken = "" // Clear the access token from the profile
 		}
 	}
 
 	Profiles.Add(&createOptions.Profile)
-	viper.Set("profiles", Profiles)
-	if len(viper.ConfigFileUsed()) > 0 {
-		log.Infof("Writing configuration to %s", viper.ConfigFileUsed())
-		return viper.WriteConfig()
-	}
-	if configDir, _ := os.UserConfigDir(); len(configDir) > 0 {
-		configPath := filepath.Join(configDir, "bitbucket")
-		if err := os.MkdirAll(configPath, 0755); err != nil {
-			return err
-		}
-		configFile := filepath.Join(configPath, "config-cli.yml")
-		if err := viper.WriteConfigAs(configFile); err != nil {
-			return err
-		}
-		if info, err := os.Stat(configFile); err == nil && info.Mode() != 0600 {
-			return os.Chmod(configFile, 0600)
-		}
-	}
-	if homeDir, err := os.UserHomeDir(); err == nil {
-		return viper.WriteConfigAs(filepath.Join(homeDir, ".bitbucket-cli"))
-	} else {
-		return err
-	}
+	return saveProfiles(ctx)
+}
+
+// vaultStoreError tells that a secret could not be stored in the vault
+//
+// The secret must never be stored anywhere else unless the user asked for it.
+func vaultStoreError(what string, err error) error {
+	return errors.Join(errors.Errorf("Failed to store the %s in the vault, nothing was saved. Use --password-file with a private file, or --no-vault to store it in plain text in the configuration file", what), err)
 }

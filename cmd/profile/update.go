@@ -1,8 +1,6 @@
 package profile
 
 import (
-	"fmt"
-	"os"
 	"path/filepath"
 	"runtime"
 
@@ -11,7 +9,6 @@ import (
 	"github.com/gildas/go-flags"
 	"github.com/gildas/go-logger"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
 var updateCmd = &cobra.Command{
@@ -49,6 +46,7 @@ func init() {
 	}
 	updateCmd.Flags().StringVarP(&updateOptions.User, "user", "u", "", "User's name of the profile")
 	updateCmd.Flags().StringVar(&updateOptions.Password, "password", "", "Password of the profile")
+	updateCmd.Flags().StringVar(&updateOptions.PasswordFile, "password-file", "", "Path to a private file (mode 0600) that contains the password or API token of the profile. It replaces the other credentials of the profile.")
 	updateCmd.Flags().StringVar(&updateOptions.ClientID, "client-id", "", "Client ID of the profile")
 	updateCmd.Flags().StringVar(&updateOptions.ClientSecret, "client-secret", "", "Client Secret of the profile")
 	updateCmd.Flags().Uint16Var(&updateOptions.CallbackPort, "callback-port", 0, "Callback port to use for OAuth2 authentication. If not set, a random port will be used.")
@@ -64,7 +62,11 @@ func init() {
 	updateCmd.Flags().IntVar(&updateOptions.DefaultPageLength, "default-page-length", 0, "Default number of items per page to retrieve from Bitbucket (Default: 50).")
 	updateCmd.Flags().Var(&updateOptions.ErrorProcessing, "error-processing", "Error processing (StopOnError, WarnOnError, IgnoreErrors).")
 	updateCmd.Flags().BoolVar(&updateOptions.Progress, "progress", false, "Show progress during upload/download operations.")
-	updateCmd.MarkFlagsRequiredTogether("user", "password")
+	_ = updateCmd.MarkFlagFilename("password-file")
+	updateCmd.MarkFlagsMutuallyExclusive("password-file", "password", "client-id", "access-token")
+	updateCmd.MarkFlagsMutuallyExclusive("password-file", "client-secret")
+	updateCmd.MarkFlagsMutuallyExclusive("password-file", "to-vault")
+	updateCmd.MarkFlagsMutuallyExclusive("password-file", "no-vault")
 	updateCmd.MarkFlagsRequiredTogether("client-id", "client-secret")
 	updateCmd.MarkFlagsMutuallyExclusive("user", "client-id", "access-token")
 	updateCmd.MarkFlagsMutuallyExclusive("to-vault", "no-vault")
@@ -120,6 +122,23 @@ func updateProcess(cmd *cobra.Command, args []string) (err error) {
 		return nil
 	}
 
+	if len(updateOptions.PasswordFile) > 0 {
+		if updateOptions.PasswordFile, err = filepath.Abs(updateOptions.PasswordFile); err != nil {
+			return errors.RuntimeError.Wrap(err)
+		}
+		if _, err = readPasswordFile(updateOptions.PasswordFile); err != nil {
+			return err
+		}
+	} else if len(profile.PasswordFile) > 0 {
+		if updateOptions.ToVault {
+			return errors.Errorf("Profile %s uses a password file, provide its password with --user and --password to store it in the vault", profile.Name)
+		}
+		if len(updateOptions.Password) > 0 || len(updateOptions.ClientID) > 0 || len(updateOptions.AccessToken) > 0 {
+			log.Infof("Profile %s does not use its password file anymore", profile.Name)
+			profile.PasswordFile = ""
+		}
+	}
+
 	if updateOptions.ToVault {
 		updateOptions.NoVault = false
 		vaultKey := profile.VaultKey
@@ -171,12 +190,10 @@ func updateProcess(cmd *cobra.Command, args []string) (err error) {
 		}
 		if !updateOptions.NoVault {
 			if err := updateOptions.SetCredentialInVault(updateOptions.VaultKey, clientID, updateOptions.ClientSecret); err != nil {
-				log.Errorf("Failed to store client secret in the vault, the secret will be stored in plain text in the configuration file", err)
-				fmt.Fprintf(os.Stderr, "Failed to store client secret in the vault, the secret will be stored in plain text in the configuration file: %s\n", err)
-			} else {
-				log.Infof("Stored client secret in the vault for %s", clientID)
-				updateOptions.ClientSecret = "" // Clear the secret from the profile
+				return vaultStoreError("client secret", err)
 			}
+			log.Infof("Stored client secret in the vault for %s", clientID)
+			updateOptions.ClientSecret = "" // Clear the secret from the profile
 		}
 	}
 	if cmd.Flag("password").Changed && len(updateOptions.Password) > 0 {
@@ -186,12 +203,10 @@ func updateProcess(cmd *cobra.Command, args []string) (err error) {
 		}
 		if !updateOptions.NoVault {
 			if err := updateOptions.SetCredentialInVault(updateOptions.VaultKey, user, updateOptions.Password); err != nil {
-				log.Errorf("Failed to store user password in the vault, the password will be stored in plain text in the configuration file", err)
-				fmt.Fprintf(os.Stderr, "Failed to store user password in the vault, the password will be stored in plain text in the configuration file: %s\n", err)
-			} else {
-				log.Infof("Stored user password in the vault for %s", user)
-				updateOptions.Password = "" // Clear the password from the profile
+				return vaultStoreError("user password", err)
 			}
+			log.Infof("Stored user password in the vault for %s", user)
+			updateOptions.Password = "" // Clear the password from the profile
 		}
 	}
 	if cmd.Flag("access-token").Changed && len(updateOptions.AccessToken) > 0 {
@@ -201,12 +216,10 @@ func updateProcess(cmd *cobra.Command, args []string) (err error) {
 		}
 		if !updateOptions.NoVault {
 			if err := updateOptions.SetCredentialInVault(updateOptions.VaultKey, name, updateOptions.AccessToken); err != nil {
-				log.Errorf("Failed to store access token in the vault, the token will be stored in plain text in the configuration file", err)
-				fmt.Fprintf(os.Stderr, "Failed to store access token in the vault, the token will be stored in plain text in the configuration file: %s\n", err)
-			} else {
-				log.Infof("Stored access token in the vault for %s", name)
-				updateOptions.AccessToken = "" // Clear the access token from the profile
+				return vaultStoreError("access token", err)
 			}
+			log.Infof("Stored access token in the vault for %s", name)
+			updateOptions.AccessToken = "" // Clear the access token from the profile
 		}
 	}
 
@@ -222,30 +235,5 @@ func updateProcess(cmd *cobra.Command, args []string) (err error) {
 	}
 	log.Record("profile", profile).Debugf("Updated profile %s", profile.Name)
 
-	viper.Set("profiles", Profiles)
-	if len(viper.ConfigFileUsed()) > 0 {
-		log.Infof("Writing configuration to %s", viper.ConfigFileUsed())
-		return viper.WriteConfig()
-	}
-	if configDir, _ := os.UserConfigDir(); len(configDir) > 0 {
-		configPath := filepath.Join(configDir, "bitbucket")
-		if err := os.MkdirAll(configPath, 0755); err != nil {
-			return err
-		}
-		configFile := filepath.Join(configPath, "config-cli.yml")
-		if err := viper.WriteConfigAs(configFile); err != nil {
-			return err
-		}
-		if info, err := os.Stat(configFile); err == nil && info.Mode() != 0600 {
-			return os.Chmod(configFile, 0600)
-		}
-	}
-	if homeDir, err := os.UserHomeDir(); err == nil {
-		if err := viper.WriteConfigAs(filepath.Join(homeDir, ".bitbucket-cli")); err != nil {
-			return err
-		}
-	} else {
-		return err
-	}
-	return profile.Print(ctx, cmd, profile)
+	return saveProfiles(ctx)
 }

@@ -38,6 +38,7 @@ type Profile struct {
 	VaultKey          string                 `json:"vaultKey,omitempty"          mapstructure:"vaultKey,omitempty"          yaml:",omitempty"`
 	User              string                 `json:"user,omitempty"              mapstructure:"user"                        yaml:",omitempty"`
 	Password          string                 `json:"password,omitempty"          mapstructure:"password"                    yaml:",omitempty"`
+	PasswordFile      string                 `json:"passwordFile,omitempty"      mapstructure:"passwordFile"                yaml:",omitempty"`
 	ClientID          string                 `json:"clientID,omitempty"          mapstructure:"clientID"                    yaml:",omitempty"`
 	ClientSecret      string                 `json:"clientSecret,omitempty"      mapstructure:"clientSecret"                yaml:",omitempty"`
 	CallbackPort      uint16                 `json:"callbackPort,omitempty"      mapstructure:"callbackPort"                yaml:",omitempty"`
@@ -79,6 +80,9 @@ var columns = common.Columns[*Profile]{
 	}},
 	{Name: "password", DefaultSorter: false, Compare: func(a, b *Profile) bool {
 		return strings.Compare(strings.ToLower(a.Password), strings.ToLower(b.Password)) == -1
+	}},
+	{Name: "passwordfile", DefaultSorter: false, Compare: func(a, b *Profile) bool {
+		return strings.Compare(strings.ToLower(a.PasswordFile), strings.ToLower(b.PasswordFile)) == -1
 	}},
 	{Name: "clientid", DefaultSorter: false, Compare: func(a, b *Profile) bool {
 		return strings.Compare(strings.ToLower(a.ClientID), strings.ToLower(b.ClientID)) == -1
@@ -227,6 +231,8 @@ func (profile Profile) GetRow(headers []string) []string {
 			} else {
 				row = append(row, " ")
 			}
+		case "passwordfile":
+			row = append(row, profile.PasswordFile)
 		case "clientid":
 			row = append(row, profile.ClientID)
 		case "clientsecret":
@@ -297,25 +303,36 @@ func (profile *Profile) GetClientSecret(ctx context.Context) (clientSecret strin
 		log.Debugf("Client secret for profile %s is set in the profile", profile.Name)
 		return profile.ClientSecret, nil
 	}
-	if credential, err := profile.GetCredentialFromVault(profile.VaultKey, profile.ClientID); err == nil {
-		log.Debugf("Loaded client secret for clientID %s from the vault", profile.ClientID)
-		return credential.Password, nil
+	credential, err := profile.GetCredentialFromVault(profile.VaultKey, profile.ClientID)
+	if err != nil {
+		return "", errors.Join(errors.Errorf("Profile %s does not have a client secret", profile.Name), err)
 	}
-	return "", errors.Join(errors.Errorf("Profile %s does not have a client secret", profile.Name), err)
+	log.Debugf("Loaded client secret for clientID %s from the vault", profile.ClientID)
+	return credential.Password, nil
 }
 
-// GetPassword gets the password from the profile, either from the vault or from the profile
+// GetPassword gets the password from the profile, either from its password file, from the profile, or from the vault
+//
+// If the profile has a password file, the password is never searched anywhere else.
 func (profile *Profile) GetPassword(ctx context.Context) (password string, err error) {
 	log := logger.Must(logger.FromContext(ctx)).Child("profile", "getPassword")
+	if len(profile.PasswordFile) > 0 {
+		log.Debugf("Password for profile %s is in file %s", profile.Name, profile.PasswordFile)
+		if password, err = readPasswordFile(profile.PasswordFile); err != nil {
+			return "", errors.Join(errors.Errorf("Profile %s cannot use its password file", profile.Name), err)
+		}
+		return password, nil
+	}
 	if len(profile.Password) > 0 {
 		log.Debugf("Password for profile %s is set in the profile", profile.Name)
 		return profile.Password, nil
 	}
-	if credential, err := profile.GetCredentialFromVault(profile.VaultKey, profile.User); err == nil {
-		log.Debugf("Loaded password for user %s from the vault", profile.User)
-		return credential.Password, nil
+	credential, err := profile.GetCredentialFromVault(profile.VaultKey, profile.User)
+	if err != nil {
+		return "", errors.Join(errors.Errorf("Profile %s does not have a password", profile.Name), err)
 	}
-	return "", errors.Join(errors.Errorf("Profile %s does not have a password", profile.Name), err)
+	log.Debugf("Loaded password for user %s from the vault", profile.User)
+	return credential.Password, nil
 }
 
 // LoadSecrets fills the profile with its secret from the Vault as needed
@@ -353,6 +370,15 @@ func (profile *Profile) Update(other Profile) error {
 	}
 	if len(other.Password) > 0 && other.Password != profile.Password {
 		profile.Password = other.Password
+	}
+	if len(other.PasswordFile) > 0 {
+		// The password file replaces all other credentials
+		profile.PasswordFile = other.PasswordFile
+		profile.Password = ""
+		profile.ClientID = ""
+		profile.ClientSecret = ""
+		profile.AccessToken = ""
+		profile.token = nil
 	}
 	if len(other.ClientID) > 0 && other.ClientID != profile.ClientID {
 		profile.ClientID = other.ClientID
@@ -600,6 +626,15 @@ func (profile *Profile) Validate() error {
 
 	if len(profile.Name) == 0 {
 		merr.Append(errors.ArgumentMissing.With("name"))
+	}
+
+	if len(profile.PasswordFile) > 0 {
+		if len(profile.User) == 0 {
+			merr.Append(errors.ArgumentMissing.With("user", "A user is required when using a password file"))
+		}
+		if len(profile.Password) > 0 {
+			merr.Append(errors.ArgumentInvalid.With("passwordFile", "A profile cannot have both a password and a password file"))
+		}
 	}
 
 	if len(profile.VaultKey) == 0 && runtime.GOOS != "windows" {

@@ -7,7 +7,6 @@ import (
 	"github.com/gildas/go-errors"
 	"github.com/gildas/go-logger"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
 var deleteCmd = &cobra.Command{
@@ -61,7 +60,9 @@ func deleteProcess(cmd *cobra.Command, args []string) (err error) {
 			for _, profileName := range Profiles.Names() {
 				if profile, found := Profiles.Find(profileName); found {
 					log.Infof("Deleting credential for profile %s", profile.Name)
-					if len(profile.ClientID) > 0 {
+					if len(profile.PasswordFile) > 0 {
+						log.Infof("Password file %s is not deleted", profile.PasswordFile)
+					} else if len(profile.ClientID) > 0 {
 						_ = profile.DeleteCredentialFromVault(profile.VaultKey, profile.ClientID)
 						log.Debugf("Deleted client secret for clientID %s from the vault", profile.ClientID)
 					} else if len(profile.User) > 0 {
@@ -80,7 +81,9 @@ func deleteProcess(cmd *cobra.Command, args []string) (err error) {
 			for _, profileName := range args {
 				if profile, found := Profiles.Find(profileName); found {
 					log.Infof("Deleting credential for profile %s", profile.Name)
-					if len(profile.ClientID) > 0 {
+					if len(profile.PasswordFile) > 0 {
+						log.Infof("Password file %s is not deleted", profile.PasswordFile)
+					} else if len(profile.ClientID) > 0 {
 						_ = profile.DeleteCredentialFromVault(profile.VaultKey, profile.ClientID)
 						log.Debugf("Deleted client secret for clientID %s from the %s vault", profile.ClientID, profile.VaultKey)
 					} else if len(profile.User) > 0 {
@@ -99,6 +102,5 @@ func deleteProcess(cmd *cobra.Command, args []string) (err error) {
 	if deleted == 0 || cmd.Flag("dry-run").Changed {
 		return nil
 	}
-	viper.Set("profiles", Profiles)
-	return viper.WriteConfig()
+	return saveProfiles(ctx)
 }

@@ -5,7 +5,6 @@ import (
 	"github.com/gildas/go-errors"
 	"github.com/gildas/go-logger"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
 var useCmd = &cobra.Command{
@@ -42,8 +41,7 @@ func useProcess(cmd *cobra.Command, args []string) (err error) {
 	}
 	if common.WhatIf(ctx, cmd, "Using profile %s as default", args[0]) {
 		Profiles.SetCurrent(profile.Name)
-		viper.Set("profiles", Profiles)
-		return viper.WriteConfig()
+		return saveProfiles(ctx)
 	}
 	return nil
 }
