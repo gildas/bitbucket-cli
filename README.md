@@ -298,7 +298,7 @@ You can also pass the `--error-processing` flag to set how errors are handled wh
 
 You can also pass the `--description` flag to add a description to the profile.
 
-By default, the password or client secret is stored in the vault of the operating system (Windows Credential Manager, macOS Keychain, or Linux Secret Service). You can pass the `--no-vault` flag to disable this feature and store the password or client secret in plain text in the configuration file. This is not recommended, but can be useful for testing purposes.
+By default, the password, client secret, or access token is stored in the vault of the operating system (Windows Credential Manager, macOS Keychain, or Linux Secret Service). You can pass the `--no-vault` flag to disable this feature and store the credential in plain text in the configuration file. This is not recommended, but can be useful for testing purposes.
 
 Once the profile is created in `bb`, for an [OAuth 2.0 with Authorization Code Grant](https://developer.atlassian.com/cloud/bitbucket/rest/intro/#1--authorization-code-grant--4-1-), you will need to authorize the profile with the following command:
 
@@ -306,7 +306,7 @@ Once the profile is created in `bb`, for an [OAuth 2.0 with Authorization Code G
 bb profile authorize myprofile
 ```
 
-OAuth tokens are stored in the user's cache and shared by local `bb` processes. Refreshes are coordinated per profile; all processes sharing the cache should use a version of `bb` with this support. If a refresh response is lost or cannot be saved, the profile may need to be authorized again with `bb profile authorize myprofile`.
+OAuth tokens are stored in the user's cache and shared by local `bb` processes. Refreshes are coordinated per profile; all processes sharing the cache should use a version of `bb` with this support. If a refresh response is lost or cannot be saved, the profile may need to be authorized again with `bb profile authorize myprofile`. Repository, project, and workspace access tokens are loaded directly from the profile or vault, not the OAuth cache.
 
 You can also use the `--verbose` to get some information about the authorization process.
 

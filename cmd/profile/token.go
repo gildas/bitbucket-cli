@@ -23,7 +23,7 @@ type Token struct {
 	Scope        string         `json:"scope"`
 }
 
-// loadAccessToken loads the access token from the cache
+// loadAccessToken loads an access token from the profile, OAuth cache, or vault.
 func (profile *Profile) loadAccessToken(ctx context.Context) (err error) {
 
 	log := logger.Must(logger.FromContext(ctx)).Child("profile", "loadAccessToken")
@@ -33,34 +33,29 @@ func (profile *Profile) loadAccessToken(ctx context.Context) (err error) {
 		return nil
 	}
 
-	if len(profile.AccessToken) > 0 {
-		log.Debugf("Repository/Project/Workspace Access token for profile %s", profile.Name)
-		profile.token = &Token{
-			AccessToken: profile.AccessToken,
-			ExpiresOn:   core.Timestamp(time.Now().Add(100 * 365 * 24 * time.Hour)), // Loaded Access Tokens never expire
+	if len(profile.AccessToken) == 0 && len(profile.ClientID) > 0 {
+		if err := profile.reloadCachedAccessToken(); err != nil {
+			return err
+		}
+		if profile.token != nil {
+			log.Infof("Loaded access token from cache for profile %s", profile.Name)
+			log.Record("token", *profile.token).Debugf("Access token details for profile %s", profile.Name)
 		}
 		return nil
 	}
 
-	if err := profile.reloadCachedAccessToken(); err != nil {
-		return err
-	}
-	if profile.token != nil {
-		log.Infof("Loaded access token from cache for profile %s", profile.Name)
-		log.Record("token", *profile.token).Debugf("Access token details for profile %s", profile.Name)
-		return nil
-	}
-	// Load the access token from the vault in case this is an API Token.
-	log.Debugf("Looking for access token in the vault for profile %s", profile.Name)
-	if credential, err := profile.GetCredentialFromVault(profile.VaultKey, profile.Name); err == nil {
+	if len(profile.AccessToken) == 0 {
+		log.Debugf("Looking for access token in the vault for profile %s", profile.Name)
+		credential, err := profile.GetCredentialFromVault(profile.VaultKey, profile.Name)
+		if err != nil {
+			return fmt.Errorf("load access token from vault for profile %s: %w", profile.Name, err)
+		}
 		profile.AccessToken = credential.Password
 		log.Infof("Loaded Repository/Project/Workspace Access Token for profile %s from the vault", profile.Name)
-		profile.token = &Token{
-			AccessToken: profile.AccessToken,
-			ExpiresOn:   core.Timestamp(time.Now().Add(100 * 365 * 24 * time.Hour)),
-		}
-	} else {
-		log.Debugf("No access token found in the vault for profile %s: %v", profile.Name, err)
+	}
+	profile.token = &Token{
+		AccessToken: profile.AccessToken,
+		ExpiresOn:   core.Timestamp(time.Now().Add(100 * 365 * 24 * time.Hour)), // Loaded Access Tokens never expire
 	}
 	return nil
 }

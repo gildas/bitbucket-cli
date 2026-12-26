@@ -19,6 +19,7 @@ import (
 	"github.com/gildas/go-core"
 	"github.com/gildas/go-logger"
 	"github.com/gofrs/flock"
+	"github.com/zalando/go-keyring"
 )
 
 func tokenTestContext() context.Context {
@@ -62,6 +63,82 @@ func tokenTestTransport(address string) func() {
 	return func() {
 		transport.CloseIdleConnections()
 		http.DefaultTransport = old
+	}
+}
+
+func TestVaultAccessTokenIgnoresOAuthCache(t *testing.T) {
+	for _, cache := range []string{"corrupt", "unreadable", "valid"} {
+		t.Run(cache, func(t *testing.T) {
+			tokenTestCache(t)
+			keyring.MockInit()
+			defer keyring.MockRestore()
+			profile := &Profile{Name: "vault-profile", VaultKey: "token-test"}
+			if err := keyring.Set(profile.VaultKey, profile.Name, "vault-token"); err != nil {
+				t.Fatal(err)
+			}
+			filename, err := profile.tokenCacheFile()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Dir(filename), 0700); err != nil {
+				t.Fatal(err)
+			}
+			switch cache {
+			case "corrupt":
+				err = os.WriteFile(filename, []byte("{"), 0600)
+			case "unreadable":
+				err = os.Mkdir(filename, 0700)
+			case "valid":
+				tokenTestWrite(t, profile, Token{
+					AccessToken: "oauth-token", RefreshToken: "refresh",
+					ExpiresOn: core.Timestamp(time.Now().Add(time.Hour)),
+				})
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			authorization, err := profile.authorize(tokenTestContext())
+			if err != nil || authorization != "Bearer vault-token" {
+				t.Fatalf("got %q, %v", authorization, err)
+			}
+		})
+	}
+}
+
+func TestVaultAccessTokenFailureIsReported(t *testing.T) {
+	tokenTestCache(t)
+	keyring.MockInitWithError(fmt.Errorf("vault unavailable"))
+	defer keyring.MockRestore()
+	profile := &Profile{Name: "vault-profile", VaultKey: "token-test"}
+	tokenTestWrite(t, profile, Token{
+		AccessToken: "oauth-token", ExpiresOn: core.Timestamp(time.Now().Add(time.Hour)),
+	})
+	if _, err := profile.authorize(tokenTestContext()); err == nil || !strings.Contains(err.Error(), "vault unavailable") {
+		t.Fatalf("expected vault error, got %v", err)
+	}
+}
+
+func TestOAuthProfileDoesNotUseVaultAccessToken(t *testing.T) {
+	tokenTestCache(t)
+	keyring.MockInit()
+	defer keyring.MockRestore()
+	profile := &Profile{Name: "oauth-profile", VaultKey: "token-test", ClientID: "client", ClientSecret: "secret"}
+	if err := keyring.Set(profile.VaultKey, profile.Name, "vault-token"); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil || r.Form.Get("grant_type") != "client_credentials" {
+			http.Error(w, "unexpected grant type", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, `{"access_token":"oauth-token","expires_in":3600}`)
+	}))
+	defer server.Close()
+	defer tokenTestTransport(server.Listener.Addr().String())()
+	authorization, err := profile.authorize(tokenTestContext())
+	if err != nil || authorization != "Bearer oauth-token" {
+		t.Fatalf("got %q, %v", authorization, err)
 	}
 }
 
@@ -374,6 +451,7 @@ func TestTokenCacheWriteFailureAndCorruption(t *testing.T) {
 	}
 
 	profile.Name = "corrupt"
+	profile.ClientID = "client"
 	filename, err = profile.tokenCacheFile()
 	if err != nil {
 		t.Fatal(err)
