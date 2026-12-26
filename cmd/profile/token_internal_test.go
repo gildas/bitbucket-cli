@@ -23,7 +23,7 @@ import (
 )
 
 func tokenTestContext() context.Context {
-	return logger.Create("token-test").ToContext(context.Background())
+	return logger.Create("token-test", &logger.NilStream{}).ToContext(context.Background())
 }
 
 func tokenTestCache(t *testing.T) {
