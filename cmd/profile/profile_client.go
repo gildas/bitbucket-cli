@@ -173,13 +173,6 @@ func GetAllWithLimit[T any](ctx context.Context, cmd *cobra.Command, uripath str
 				}
 			}
 		}
-		if limit > 0 {
-			remaining := limit - len(resources)
-			if remaining < pageLength {
-				// Adjust pagelen on the next URL to only fetch what we still need
-				nextQuery.Set("pagelen", fmt.Sprintf("%d", remaining))
-			}
-		}
 		nextURL.RawQuery = nextQuery.Encode()
 		uripath = nextURL.String()
 	}
