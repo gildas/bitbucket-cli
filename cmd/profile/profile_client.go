@@ -307,6 +307,7 @@ func (profile *Profile) getProgressWriter(size int64, description string) *progr
 func (profile *Profile) CodeGrantCallback(resultchan chan error) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		log := logger.Must(logger.FromContext(r.Context())).Child(nil, nil, "profile", profile.Name)
+		ctx := log.ToContext(r.Context())
 
 		if r.Method != http.MethodGet {
 			http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
@@ -327,7 +328,7 @@ func (profile *Profile) CodeGrantCallback(resultchan chan error) http.Handler {
 		log.Tracef("Received code %s", code)
 
 		// Get the client secret from the vault if it is empty
-		clientSecret, err := profile.GetClientSecret(r.Context())
+		clientSecret, err := profile.GetClientSecret(ctx)
 		if err != nil {
 			log.Errorf("Failed to get client secret for profile %s: %v", profile.Name, err)
 			http.Error(w, "Failed to get client secret for profile "+profile.Name+": "+err.Error(), http.StatusUnauthorized)
@@ -335,42 +336,33 @@ func (profile *Profile) CodeGrantCallback(resultchan chan error) http.Handler {
 			return
 		}
 
-		log.Infof("Requesting authorization token for profile %s", profile.Name)
-		result, err := request.Send(&request.Options{
-			Method:        http.MethodPost,
-			Authorization: request.BasicAuthorization(profile.ClientID, clientSecret),
-			URL:           core.Must(url.Parse("https://bitbucket.org/site/oauth2/access_token")),
-			Payload:       map[string]string{"grant_type": "authorization_code", "code": code},
-			Timeout:       30 * time.Second,
-			Logger:        log,
-		}, nil)
+		err = profile.withTokenLock(ctx, func() error {
+			log.Infof("Requesting authorization token for profile %s", profile.Name)
+			result, err := request.Send(&request.Options{
+				Method:        http.MethodPost,
+				Context:       ctx,
+				Authorization: request.BasicAuthorization(profile.ClientID, clientSecret),
+				URL:           core.Must(url.Parse("https://bitbucket.org/site/oauth2/access_token")),
+				Payload:       map[string]string{"grant_type": "authorization_code", "code": code},
+				Timeout:       30 * time.Second,
+				Logger:        log,
+			}, nil)
+			if err != nil {
+				return tokenRequestError(result, err)
+			}
+			_, err = profile.saveAccessToken(ctx, result.Data, true)
+			return err
+		})
 		if err != nil {
-			if result != nil {
-				var errorResponse struct {
-					Error            string `json:"error"`
-					ErrorDescription string `json:"error_description"`
-				}
-				if jerr := result.UnmarshalContentJSON(&errorResponse); jerr == nil {
-					var details *errors.Error
-					status := http.StatusInternalServerError
-					if errors.As(err, &details) {
-						status = details.Code
-					}
-					http.Error(w, errorResponse.ErrorDescription, status)
-				}
-			} else {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+			log.Errorf("Failed to authorize profile %s: %v", profile.Name, err)
+			status := http.StatusInternalServerError
+			var details *errors.Error
+			if errors.As(err, &details) && details.Code >= 400 && details.Code <= 599 {
+				status = details.Code
+			} else if errors.Is(err, errors.JSONUnmarshalError) {
+				status = http.StatusBadRequest
 			}
-			resultchan <- err
-			return
-		}
-		if _, err := profile.saveAccessToken(r.Context(), result.Data); err != nil {
-			log.Errorf("Failed to save access token for profile %s: %v", profile.Name, err)
-			if errors.Is(err, errors.JSONUnmarshalError) {
-				http.Error(w, "Failed to parse access token response from BitBucket: "+err.Error(), http.StatusBadRequest)
-			} else {
-				http.Error(w, "Failed to save access token for profile "+profile.Name+": "+err.Error(), http.StatusInternalServerError)
-			}
+			http.Error(w, err.Error(), status)
 			resultchan <- err
 			return
 		}
@@ -381,65 +373,100 @@ func (profile *Profile) CodeGrantCallback(resultchan chan error) http.Handler {
 
 func (profile *Profile) authorize(ctx context.Context) (authorization string, err error) {
 	log := logger.Must(logger.FromContext(ctx)).Child("profile", "authorize")
+	ctx = log.ToContext(ctx)
 
-	// loadAccessToken does not fail when no token is found (e.g. after "bb cache clear"), so we check we have a token
-	if err := profile.loadAccessToken(ctx); err == nil && profile.token != nil {
-		if !profile.isTokenExpired() {
-			log.Infof("Using access token for profile %s", profile.Name)
-			log.Debugf("Token expires on %s in %s", profile.token.GetExpiresOn().Format(time.RFC3339), profile.token.GetExpiresIn())
-			return request.BearerAuthorization(profile.token.AccessToken), nil
-		}
-	}
-
-	payload := map[string]string{}
-	if profile.token != nil && len(profile.token.RefreshToken) > 0 {
-		log.Warnf("Access token for profile %s expired %s ago and we have a refresh token", profile.Name, profile.token.GetExpiredSince())
-		payload["grant_type"] = "refresh_token"
-		payload["refresh_token"] = profile.token.RefreshToken
-	} else {
-		if profile.token != nil {
-			log.Warnf("Access token for profile %s expired %s ago but we don't have a refresh token", profile.Name, profile.token.GetExpiredSince())
-		} else {
-			log.Warnf("No access token found for profile %s, we need to authorize the profile", profile.Name)
-		}
-		payload["grant_type"] = "client_credentials"
-	}
-
-	// Get the client secret from the vault if it is empty
-	clientSecret, err := profile.GetClientSecret(ctx)
-	if err != nil {
+	if err := profile.loadAccessToken(ctx); err != nil {
 		return "", err
 	}
-	log.Infof("Authorizing profile %s", profile.Name)
-	result, err := request.Send(&request.Options{
-		Method:        http.MethodPost,
-		Authorization: request.BasicAuthorization(profile.ClientID, clientSecret),
-		URL:           core.Must(url.Parse("https://bitbucket.org/site/oauth2/access_token")),
-		Payload:       payload,
-		Timeout:       30 * time.Second,
-		Logger:        log,
-	}, nil)
-	if err != nil {
-		if result != nil {
-			var errorResponse struct {
-				Error            string `json:"error"`
-				ErrorDescription string `json:"error_description"`
-			}
-			if jerr := result.UnmarshalContentJSON(&errorResponse); jerr == nil {
-				var details *errors.Error
-				if errors.As(err, &details) {
-					return "", errors.NewSentinel(details.Code, errorResponse.Error, errorResponse.ErrorDescription)
+	if profile.token != nil && !profile.token.IsExpired() {
+		log.Infof("Using access token for profile %s", profile.Name)
+		return request.BearerAuthorization(profile.token.AccessToken), nil
+	}
+	err = profile.withTokenLock(ctx, func() error {
+		if err := profile.reloadCachedAccessToken(); err != nil {
+			return err
+		}
+		if profile.token != nil && !profile.token.IsExpired() {
+			authorization = request.BearerAuthorization(profile.token.AccessToken)
+			return nil
+		}
+
+		payload := map[string]string{"grant_type": "client_credentials"}
+		if profile.token != nil && profile.token.RefreshToken != "" {
+			payload["grant_type"] = "refresh_token"
+			payload["refresh_token"] = profile.token.RefreshToken
+		}
+		clientSecret, err := profile.GetClientSecret(ctx)
+		if err != nil {
+			return err
+		}
+		log.Infof("Authorizing profile %s", profile.Name)
+		result, err := request.Send(&request.Options{
+			Method:        http.MethodPost,
+			Context:       ctx,
+			Authorization: request.BasicAuthorization(profile.ClientID, clientSecret),
+			URL:           core.Must(url.Parse("https://bitbucket.org/site/oauth2/access_token")),
+			Payload:       payload,
+			Timeout:       30 * time.Second,
+			Logger:        log,
+		}, nil)
+		if err != nil {
+			requestErr := tokenRequestError(result, err)
+			if payload["grant_type"] == "refresh_token" && invalidRefreshToken(result) {
+				if reloadErr := profile.reloadCachedAccessToken(); reloadErr != nil {
+					return errors.Join(requestErr, reloadErr)
 				}
-				return "", errors.NewSentinel(500, errorResponse.Error, errorResponse.ErrorDescription)
+				if profile.token != nil && !profile.token.IsExpired() && profile.token.RefreshToken != payload["refresh_token"] {
+					authorization = request.BearerAuthorization(profile.token.AccessToken)
+					return nil
+				}
+				return fmt.Errorf("refresh token for profile %s is invalid; run bb profile authorize %s: %w", profile.Name, profile.Name, requestErr)
 			}
+			return requestErr
 		}
-		return
-	}
-	accessToken, err := profile.saveAccessToken(ctx, result.Data)
+		accessToken, err := profile.saveAccessToken(ctx, result.Data, payload["grant_type"] == "refresh_token")
+		if err != nil {
+			return fmt.Errorf("save token for profile %s after authorization; reauthorization may be required: %w", profile.Name, err)
+		}
+		authorization = request.BearerAuthorization(accessToken)
+		return nil
+	})
 	if err != nil {
 		return "", err
 	}
-	return request.BearerAuthorization(accessToken), err
+	return authorization, nil
+}
+
+func tokenRequestError(result *request.Content, err error) error {
+	if result != nil {
+		var response struct {
+			Error            string `json:"error"`
+			ErrorDescription string `json:"error_description"`
+		}
+		if result.UnmarshalContentJSON(&response) == nil && response.Error != "" {
+			var details *errors.Error
+			if errors.As(err, &details) {
+				return errors.NewSentinel(details.Code, response.Error, response.ErrorDescription)
+			}
+			return errors.NewSentinel(500, response.Error, response.ErrorDescription)
+		}
+	}
+	return err
+}
+
+func invalidRefreshToken(result *request.Content) bool {
+	if result == nil {
+		return false
+	}
+	var response struct {
+		Error            string `json:"error"`
+		ErrorDescription string `json:"error_description"`
+	}
+	if result.UnmarshalContentJSON(&response) != nil {
+		return false
+	}
+	description := strings.ToLower(response.ErrorDescription)
+	return response.Error == "invalid_grant" || (strings.Contains(description, "refresh_token") && strings.Contains(description, "invalid"))
 }
 
 func (profile *Profile) send(ctx context.Context, cmd *cobra.Command, options *request.Options, uripath string, response any) (result *request.Content, err error) {
