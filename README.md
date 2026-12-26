@@ -306,6 +306,8 @@ Once the profile is created in `bb`, for an [OAuth 2.0 with Authorization Code G
 bb profile authorize myprofile
 ```
 
+OAuth tokens are stored in the user's cache and shared by local `bb` processes. Refreshes are coordinated per profile; all processes sharing the cache should use a version of `bb` with this support. If a refresh response is lost or cannot be saved, the profile may need to be authorized again with `bb profile authorize myprofile`.
+
 You can also use the `--verbose` to get some information about the authorization process.
 
 Profiles support the following authentications:

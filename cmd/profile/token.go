@@ -3,6 +3,7 @@ package profile
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/gildas/go-core"
 	"github.com/gildas/go-errors"
 	"github.com/gildas/go-logger"
+	"github.com/gofrs/flock"
 )
 
 type Token struct {
@@ -40,64 +42,136 @@ func (profile *Profile) loadAccessToken(ctx context.Context) (err error) {
 		return nil
 	}
 
-	// then load the access token from the file cache
-	cacheDir, err := os.UserCacheDir()
-	if err == nil {
-		accessTokenFile := filepath.Join(cacheDir, "bitbucket", "access-token-"+profile.Name)
-		data, err := os.ReadFile(accessTokenFile)
-		if err == nil {
-			var token Token
-			if err = json.Unmarshal(data, &token); err == nil {
-				log.Infof("Loaded access token from cache for profile %s", profile.Name)
-				log.Record("token", token).Debugf("Access token details for profile %s", profile.Name)
-				profile.token = &token
-				return nil
-			}
-		}
-		// Load the access token from the vault in case this is an API Token
-		log.Debugf("Looking for access token in the vault for profile %s", profile.Name)
-		if credential, err := profile.GetCredentialFromVault(profile.VaultKey, profile.Name); err == nil {
-			profile.AccessToken = credential.Password
-			log.Infof("Loaded Repository/Project/Workspace Access Token for profile %s from the vault", profile.Name)
-			profile.token = &Token{
-				AccessToken: profile.AccessToken,
-				ExpiresOn:   core.Timestamp(time.Now().Add(100 * 365 * 24 * time.Hour)), // Loaded Access Tokens never expire
-			}
-			return nil
-		} else {
-			log.Errorf("failed to get access token for profile %s: %v", profile.Name, err)
-			return nil // We don't return an error if the token is not found, so the authorization process can continue
-		}
+	if err := profile.reloadCachedAccessToken(); err != nil {
+		return err
 	}
-	return err
+	if profile.token != nil {
+		log.Infof("Loaded access token from cache for profile %s", profile.Name)
+		log.Record("token", *profile.token).Debugf("Access token details for profile %s", profile.Name)
+		return nil
+	}
+	// Load the access token from the vault in case this is an API Token.
+	log.Debugf("Looking for access token in the vault for profile %s", profile.Name)
+	if credential, err := profile.GetCredentialFromVault(profile.VaultKey, profile.Name); err == nil {
+		profile.AccessToken = credential.Password
+		log.Infof("Loaded Repository/Project/Workspace Access Token for profile %s from the vault", profile.Name)
+		profile.token = &Token{
+			AccessToken: profile.AccessToken,
+			ExpiresOn:   core.Timestamp(time.Now().Add(100 * 365 * 24 * time.Hour)),
+		}
+	} else {
+		log.Debugf("No access token found in the vault for profile %s: %v", profile.Name, err)
+	}
+	return nil
 }
 
-// isTokenExpired tells if the token is expired
-func (profile *Profile) isTokenExpired() bool {
-	return profile.token != nil && profile.token.IsExpired()
+func (profile *Profile) tokenCacheFile() (string, error) {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return "", fmt.Errorf("locate token cache for profile %s: %w", profile.Name, err)
+	}
+	return filepath.Join(dir, "bitbucket", "access-token-"+profile.Name), nil
+}
+
+func (profile *Profile) tokenLockFile() (string, error) {
+	filename, err := profile.tokenCacheFile()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(filepath.Dir(filename), ".token-locks", filepath.Base(filename)), nil
+}
+
+func (profile *Profile) reloadCachedAccessToken() error {
+	filename, err := profile.tokenCacheFile()
+	if err != nil {
+		return err
+	}
+	data, err := os.ReadFile(filename)
+	if os.IsNotExist(err) {
+		profile.token = nil
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read token cache for profile %s: %w", profile.Name, err)
+	}
+	var token Token
+	if err := json.Unmarshal(data, &token); err != nil {
+		return fmt.Errorf("parse token cache for profile %s: %w", profile.Name, err)
+	}
+	if token.AccessToken == "" {
+		return fmt.Errorf("token cache for profile %s has no access token", profile.Name)
+	}
+	profile.token = &token
+	return nil
+}
+
+func (profile *Profile) withTokenLock(ctx context.Context, action func() error) (err error) {
+	filename, err := profile.tokenLockFile()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(filename), 0700); err != nil {
+		return fmt.Errorf("create token cache directory: %w", err)
+	}
+	lock := flock.New(filename)
+	if _, err := lock.TryLockContext(ctx, 50*time.Millisecond); err != nil {
+		return fmt.Errorf("lock token cache for profile %s: %w", profile.Name, err)
+	}
+	defer func() {
+		if unlockErr := lock.Unlock(); unlockErr != nil {
+			err = errors.Join(errors.New("failed to run action"), err, errors.Errorf("unlock token cache for profile %s", profile.Name), unlockErr)
+		}
+	}()
+	return action()
 }
 
 // saveAccessToken saves the access token to the cache
-func (profile *Profile) saveAccessToken(ctx context.Context, data []byte) (accessToken string, err error) {
+func (profile *Profile) saveAccessToken(ctx context.Context, data []byte, requireRefresh bool) (accessToken string, err error) {
 	log := logger.Must(logger.FromContext(ctx)).Child("profile", "saveAccessToken")
 
-	profile.token, err = UnmarshalTokenFromBitbucketData(data)
+	token, err := UnmarshalTokenFromBitbucketData(data)
 	if err != nil {
 		log.Errorf("Failed to unmarshal access token data for profile %s: %v", profile.Name, err)
 		return "", err
 	}
 
-	if cacheDir, err := os.UserCacheDir(); err == nil {
-		cachePath := filepath.Join(cacheDir, "bitbucket")
-		if err = os.MkdirAll(cachePath, 0700); err == nil {
-			cacheFile := filepath.Join(cachePath, "access-token-"+profile.Name)
-			payload, _ := json.Marshal(profile.token)
-			if err = os.WriteFile(cacheFile, payload, 0600); err != nil {
-				log.Errorf("Failed to save access token to cache for profile %s", profile.Name, err)
-			}
-		}
+	if token.AccessToken == "" {
+		return "", fmt.Errorf("token response for profile %s has no access token", profile.Name)
 	}
-	return profile.token.AccessToken, nil
+	if requireRefresh && token.RefreshToken == "" {
+		return "", fmt.Errorf("token response for profile %s has no refresh token", profile.Name)
+	}
+	filename, err := profile.tokenCacheFile()
+	if err != nil {
+		return "", err
+	}
+	payload, err := json.Marshal(token)
+	if err != nil {
+		return "", fmt.Errorf("encode token for profile %s: %w", profile.Name, err)
+	}
+	file, err := os.CreateTemp(filepath.Dir(filename), ".token-*")
+	if err != nil {
+		return "", fmt.Errorf("create token cache for profile %s: %w", profile.Name, err)
+	}
+	defer func() {
+		if removeErr := os.Remove(file.Name()); removeErr != nil && !os.IsNotExist(removeErr) {
+			log.Warnf("Failed to remove temporary token cache for profile %s: %v", profile.Name, removeErr)
+		}
+	}()
+	if _, err = file.Write(payload); err == nil {
+		err = file.Sync()
+	}
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return "", fmt.Errorf("write token cache for profile %s: %w", profile.Name, err)
+	}
+	if err = os.Rename(file.Name(), filename); err != nil {
+		return "", fmt.Errorf("replace token cache for profile %s: %w", profile.Name, err)
+	}
+	profile.token = token
+	return token.AccessToken, nil
 }
 
 // Redact redacts sensitive information from the token
