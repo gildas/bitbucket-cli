@@ -493,27 +493,7 @@ func (profile Profile) PrintCSV(context context.Context, cmd *cobra.Command, pay
 	log := logger.Must(logger.FromContext(context))
 
 	log.Debugf("Printing payload as CSV")
-	writer := csv.NewWriter(os.Stdout)
-	defer writer.Flush()
-
-	switch actual := payload.(type) {
-	case common.Tableable:
-		headers := actual.GetHeaders(cmd)
-		_ = writer.Write(headers)
-		_ = writer.Write(actual.GetRow(headers))
-	case common.Tableables:
-		log.Debugf("Payload is a slice of %d elements", actual.Size())
-		if actual.Size() > 0 {
-			headers := actual.GetHeaders(cmd)
-			_ = writer.Write(headers)
-			for i := 0; i < actual.Size(); i++ {
-				_ = writer.Write(actual.GetRowAt(i, headers))
-			}
-		}
-	default:
-		return errors.ArgumentInvalid.With("payload", "not a tableable")
-	}
-	return nil
+	return profile.printDelimited(context, cmd, payload, ',')
 }
 
 // PrintTSV prints the given payload to the console as TSV
@@ -521,28 +501,34 @@ func (profile Profile) PrintTSV(context context.Context, cmd *cobra.Command, pay
 	log := logger.Must(logger.FromContext(context))
 
 	log.Debugf("Printing payload as TSV")
-	writer := csv.NewWriter(os.Stdout)
-	writer.Comma = '\t'
-	defer writer.Flush()
+	return profile.printDelimited(context, cmd, payload, '\t')
+}
+
+// printDelimited prints the headers and rows of the given payload to the console, separated by the given delimiter
+func (profile Profile) printDelimited(context context.Context, cmd *cobra.Command, payload any, delimiter rune) error {
+	log := logger.Must(logger.FromContext(context))
+	var records [][]string
 
 	switch actual := payload.(type) {
 	case common.Tableable:
 		headers := actual.GetHeaders(cmd)
-		_ = writer.Write(headers)
-		_ = writer.Write(actual.GetRow(headers))
+		records = append(records, headers, actual.GetRow(headers))
 	case common.Tableables:
 		log.Debugf("Payload is a slice of %d elements", actual.Size())
 		if actual.Size() > 0 {
 			headers := actual.GetHeaders(cmd)
-			_ = writer.Write(headers)
+			records = append(records, headers)
 			for i := 0; i < actual.Size(); i++ {
-				_ = writer.Write(actual.GetRowAt(i, headers))
+				records = append(records, actual.GetRowAt(i, headers))
 			}
 		}
 	default:
 		return errors.ArgumentInvalid.With("payload", "not a tableable")
 	}
-	return nil
+	writer := csv.NewWriter(os.Stdout)
+	writer.Comma = delimiter
+	// WriteAll flushes the writer and reports the errors that happened while writing
+	return errors.Join(errors.Errorf("Failed to write the output"), writer.WriteAll(records))
 }
 
 // PrintTable prints the given payload to the console as a table
