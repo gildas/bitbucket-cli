@@ -290,6 +290,14 @@ func (profile Profile) Redact() any {
 	return redacted
 }
 
+// withoutSecrets gets a copy of this profile without its secrets
+func (profile Profile) withoutSecrets() *Profile {
+	profile.ClientSecret = ""
+	profile.Password = ""
+	profile.AccessToken = ""
+	return &profile
+}
+
 // GetClientSecret gets the client secret from the profile, either from the vault or from the profile
 func (profile *Profile) GetClientSecret(ctx context.Context) (clientSecret string, err error) {
 	log := logger.Must(logger.FromContext(ctx)).Child("profile", "getClientSecret")
