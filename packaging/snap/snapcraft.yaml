@@ -13,7 +13,7 @@ issues: https://github.com/gildas/bitbucket-cli/issues
 contact:
   - https://github.com/gildas/bitbucket-cli
 license: MIT
-version: 0.19.0
+adopt-info: bb
 base: core24
 grade: stable
 confinement: strict
@@ -45,9 +45,15 @@ apps:
 parts:
   bb:
     plugin:      go
-    source-type: git
-    source:      https://github.com/gildas/bitbucket-cli
-    source-branch: master
+    source:      .
     build-snaps: [go/latest/stable]
+    override-pull: |
+      craftctl default
+      version=$(awk -F '"' '/^var VERSION = "/ {print $2}' version.go)
+      if [ -z "$version" ]; then
+        echo "Could not read VERSION from version.go" >&2
+        exit 1
+      fi
+      craftctl set version="$version"
     override-build: |
-      go build -o $SNAPCRAFT_PART_INSTALL/bin/bb .
+      go build -o "$CRAFT_PART_INSTALL/bin/bb" .

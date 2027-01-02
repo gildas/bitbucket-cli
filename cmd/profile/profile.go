@@ -290,6 +290,14 @@ func (profile Profile) Redact() any {
 	return redacted
 }
 
+// withoutSecrets gets a copy of this profile without its secrets
+func (profile Profile) withoutSecrets() *Profile {
+	profile.ClientSecret = ""
+	profile.Password = ""
+	profile.AccessToken = ""
+	return &profile
+}
+
 // GetClientSecret gets the client secret from the profile, either from the vault or from the profile
 func (profile *Profile) GetClientSecret(ctx context.Context) (clientSecret string, err error) {
 	log := logger.Must(logger.FromContext(ctx)).Child("profile", "getClientSecret")
@@ -441,6 +449,8 @@ func (profile Profile) Print(context context.Context, cmd *cobra.Command, payloa
 		return profile.PrintCSV(context, cmd, payload)
 	case "tsv":
 		return profile.PrintTSV(context, cmd, payload)
+	case "value":
+		return profile.PrintValue(context, cmd, payload)
 	case "table":
 		fallthrough
 	default:
@@ -483,27 +493,7 @@ func (profile Profile) PrintCSV(context context.Context, cmd *cobra.Command, pay
 	log := logger.Must(logger.FromContext(context))
 
 	log.Debugf("Printing payload as CSV")
-	writer := csv.NewWriter(os.Stdout)
-	defer writer.Flush()
-
-	switch actual := payload.(type) {
-	case common.Tableable:
-		headers := actual.GetHeaders(cmd)
-		_ = writer.Write(headers)
-		_ = writer.Write(actual.GetRow(headers))
-	case common.Tableables:
-		log.Debugf("Payload is a slice of %d elements", actual.Size())
-		if actual.Size() > 0 {
-			headers := actual.GetHeaders(cmd)
-			_ = writer.Write(headers)
-			for i := 0; i < actual.Size(); i++ {
-				_ = writer.Write(actual.GetRowAt(i, headers))
-			}
-		}
-	default:
-		return errors.ArgumentInvalid.With("payload", "not a tableable")
-	}
-	return nil
+	return profile.printDelimited(context, cmd, payload, ',')
 }
 
 // PrintTSV prints the given payload to the console as TSV
@@ -511,28 +501,34 @@ func (profile Profile) PrintTSV(context context.Context, cmd *cobra.Command, pay
 	log := logger.Must(logger.FromContext(context))
 
 	log.Debugf("Printing payload as TSV")
-	writer := csv.NewWriter(os.Stdout)
-	writer.Comma = '\t'
-	defer writer.Flush()
+	return profile.printDelimited(context, cmd, payload, '\t')
+}
+
+// printDelimited prints the headers and rows of the given payload to the console, separated by the given delimiter
+func (profile Profile) printDelimited(context context.Context, cmd *cobra.Command, payload any, delimiter rune) error {
+	log := logger.Must(logger.FromContext(context))
+	var records [][]string
 
 	switch actual := payload.(type) {
 	case common.Tableable:
 		headers := actual.GetHeaders(cmd)
-		_ = writer.Write(headers)
-		_ = writer.Write(actual.GetRow(headers))
+		records = append(records, headers, actual.GetRow(headers))
 	case common.Tableables:
 		log.Debugf("Payload is a slice of %d elements", actual.Size())
 		if actual.Size() > 0 {
 			headers := actual.GetHeaders(cmd)
-			_ = writer.Write(headers)
+			records = append(records, headers)
 			for i := 0; i < actual.Size(); i++ {
-				_ = writer.Write(actual.GetRowAt(i, headers))
+				records = append(records, actual.GetRowAt(i, headers))
 			}
 		}
 	default:
 		return errors.ArgumentInvalid.With("payload", "not a tableable")
 	}
-	return nil
+	writer := csv.NewWriter(os.Stdout)
+	writer.Comma = delimiter
+	// WriteAll flushes the writer and reports the errors that happened while writing
+	return errors.Join(errors.Errorf("Failed to write the output"), writer.WriteAll(records))
 }
 
 // PrintTable prints the given payload to the console as a table
@@ -563,6 +559,33 @@ func (profile Profile) PrintTable(context context.Context, cmd *cobra.Command, p
 	}
 	table.Render()
 	return nil
+}
+
+// PrintValue prints the given payload to the console as value
+func (profile Profile) PrintValue(context context.Context, cmd *cobra.Command, payload any) error {
+	log := logger.Must(logger.FromContext(context))
+
+	log.Debugf("Printing payload as value")
+	var output strings.Builder
+
+	switch actual := payload.(type) {
+	case common.Tableable:
+		output.WriteString(strings.Join(actual.GetRow(actual.GetHeaders(cmd)), " "))
+		output.WriteString("\n")
+	case common.Tableables:
+		log.Debugf("Payload is a slice of %d elements", actual.Size())
+		if actual.Size() > 0 {
+			headers := actual.GetHeaders(cmd)
+			for i := 0; i < actual.Size(); i++ {
+				output.WriteString(strings.Join(actual.GetRowAt(i, headers), " "))
+				output.WriteString("\n")
+			}
+		}
+	default:
+		return errors.ArgumentInvalid.With("payload", "not a tableable")
+	}
+	_, err := os.Stdout.WriteString(output.String())
+	return errors.Join(errors.Errorf("Failed to write the output"), err)
 }
 
 // Validate validates a Profile

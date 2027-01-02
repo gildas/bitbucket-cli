@@ -62,7 +62,10 @@ func getProcess(cmd *cobra.Command, args []string) (err error) {
 			common.Verbose(ctx, cmd, "No profile is currently configured")
 			return nil
 		}
-		return Current.Print(ctx, cmd, Current)
+		if getOptions.ShowSecrets {
+			return Current.Print(ctx, cmd, Current)
+		}
+		return Current.Print(ctx, cmd, Current.withoutSecrets())
 	}
 
 	if len(args) == 0 {

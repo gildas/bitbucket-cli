@@ -12,6 +12,7 @@ dist/
 
 # Snapcraft artifacts
 *.snap
+/snapcraft.yaml
 
 # Chocolatey artifacs
 *.nupkg
