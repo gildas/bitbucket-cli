@@ -3,11 +3,9 @@ package plcommon
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/gildas/bitbucket-cli/cmd/profile"
 	"github.com/gildas/bitbucket-cli/cmd/repository"
-	"github.com/gildas/go-core"
 	"github.com/gildas/go-logger"
 	"github.com/spf13/cobra"
 )
@@ -25,18 +23,23 @@ func GetPipelineIDs(context context.Context, cmd *cobra.Command, args []string, 
 		return []string{}, err
 	}
 
-	log.Infof("Getting pipelines")
-	pipelines, err := profile.GetAll[PipelineID](
+	log.Infof("Getting most recent pipeline")
+	pipelines, err := profile.GetAllWithLimit[PipelineID](
 		log.ToContext(context),
 		cmd,
-		repository.GetPath("pipelines"),
+		repository.GetPath("pipelines?sort=-created_on"),
+		1,
 	)
 	if err != nil {
 		log.Errorf("Failed to get pipelines", err)
 		return []string{}, err
 	}
 
-	ids = core.Map(pipelines, func(pipeline PipelineID) string { return fmt.Sprintf("%d", pipeline.ID) })
-	core.Sort(ids, func(a, b string) bool { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) == -1 })
+	if len(pipelines) == 0 {
+		return []string{}, nil
+	}
+	for id := range pipelines[0].ID {
+		ids = append(ids, fmt.Sprintf("%d", id+1))
+	}
 	return ids, nil
 }

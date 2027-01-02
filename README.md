@@ -206,7 +206,7 @@ The following formats are supported:
 - `yaml`: YAML
 - `tsv`: TSV
 - `table`: Table
-- `value`: displays the value(s) of the selected column(s) separated by a space
+- `value`: displays the raw value(s) of the selected column(s) separated by a space, without headers or quotes
 
 For example:
 
