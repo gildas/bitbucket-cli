@@ -580,26 +580,26 @@ func (profile Profile) PrintValue(context context.Context, cmd *cobra.Command, p
 	log := logger.Must(logger.FromContext(context))
 
 	log.Debugf("Printing payload as value")
-	writer := csv.NewWriter(os.Stdout)
-	writer.Comma = ' '
-	defer writer.Flush()
+	var output strings.Builder
 
 	switch actual := payload.(type) {
 	case common.Tableable:
-		headers := actual.GetHeaders(cmd)
-		_ = writer.Write(actual.GetRow(headers))
+		output.WriteString(strings.Join(actual.GetRow(actual.GetHeaders(cmd)), " "))
+		output.WriteString("\n")
 	case common.Tableables:
 		log.Debugf("Payload is a slice of %d elements", actual.Size())
 		if actual.Size() > 0 {
 			headers := actual.GetHeaders(cmd)
 			for i := 0; i < actual.Size(); i++ {
-				_ = writer.Write(actual.GetRowAt(i, headers))
+				output.WriteString(strings.Join(actual.GetRowAt(i, headers), " "))
+				output.WriteString("\n")
 			}
 		}
 	default:
 		return errors.ArgumentInvalid.With("payload", "not a tableable")
 	}
-	return nil
+	_, err := os.Stdout.WriteString(output.String())
+	return errors.Join(errors.Errorf("Failed to write the output"), err)
 }
 
 // Validate validates a Profile
