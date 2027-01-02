@@ -5,7 +5,7 @@ go 1.27
 require (
 	github.com/briandowns/spinner v1.23.2
 	github.com/gildas/go-cache v0.4.0
-	github.com/gildas/go-core v0.7.0
+	github.com/gildas/go-core v0.7.1
 	github.com/gildas/go-errors v0.4.0
 	github.com/gildas/go-flags v0.6.1
 	github.com/gildas/go-logger v1.11.0
@@ -32,7 +32,7 @@ require (
 	cloud.google.com/go/compute/metadata v0.10.0 // indirect
 	cloud.google.com/go/logging v1.22.0 // indirect
 	cloud.google.com/go/longrunning v1.6.0 // indirect
-	dario.cat/mergo v1.0.2 // indirect
+	dario.cat/mergo v1.1.0 // indirect
 	github.com/Microsoft/go-winio v0.6.4 // indirect
 	github.com/ProtonMail/go-crypto v1.5.2 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect

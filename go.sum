@@ -12,8 +12,8 @@ cloud.google.com/go/logging v1.22.0 h1:QgxE5cv7LaLAVMxVN2IXdnz0PWQA45AZ6BfCLPwKj
 cloud.google.com/go/logging v1.22.0/go.mod h1:VO9nplAbqkdiSgPjD0eQihd0w58xy9DnT7V5OxwX4iQ=
 cloud.google.com/go/longrunning v1.6.0 h1:Bq/qwA7qNnSniVX0MUiy+VxUkLL/6b2tS33Zup29nVU=
 cloud.google.com/go/longrunning v1.6.0/go.mod h1:4LCDE2kCTCkPpOOYBC5V4lMK48reUYaLPy6tHryhbDI=
-dario.cat/mergo v1.0.2 h1:85+piFYR1tMbRrLcDwR18y4UKJ3aH1Tbzi24VRW1TK8=
-dario.cat/mergo v1.0.2/go.mod h1:E/hbnu0NxMFBjpMIE34DRGLWqDy0g5FuKDhCb31ngxA=
+dario.cat/mergo v1.1.0 h1:mBdsyOP8USu56ZQLnsrDprd7Wgl/hXD1W8CTfe5amu8=
+dario.cat/mergo v1.1.0/go.mod h1:07ziSAelSLIMjQtGL68WCitLbCK9edbRHkr83n+RBM8=
 github.com/Microsoft/go-winio v0.5.2/go.mod h1:WpS1mjBmmwHBEWmogvA2mj8546UReBk4v8QkMxJ6pZY=
 github.com/Microsoft/go-winio v0.6.4 h1:kJF2pamtYCWXf0xAT8sAkwKC0pMl2HYBrRPHAqyUc+g=
 github.com/Microsoft/go-winio v0.6.4/go.mod h1:1xl5JXG4ze/m74GH6Dc4Mwxfc3VL5siRVQjIAlHH07U=
@@ -59,8 +59,8 @@ github.com/fsnotify/fsnotify v1.10.1 h1:b0/UzAf9yR5rhf3RPm9gf3ehBPpf0oZKIjtpKrx5
 github.com/fsnotify/fsnotify v1.10.1/go.mod h1:TLheqan6HD6GBK6PrDWyDPBaEV8LspOxvPSjC+bVfgo=
 github.com/gildas/go-cache v0.4.0 h1:+v/uTYCv+F/uKO9fcjPEWYAduWpP+Bxve/xUiZ5R44w=
 github.com/gildas/go-cache v0.4.0/go.mod h1:a27gwAe11cLs6zd9i3CuOmh6OAnl5anhIx8Z0RdZy7w=
-github.com/gildas/go-core v0.7.0 h1:o/3mbWrwjbB39WW555nE1DWrJjFql+VdvOWT/tJRPUw=
-github.com/gildas/go-core v0.7.0/go.mod h1:dRR4XqKMoMdTGaF6F6We5MxGTX+d4WrFTxtSctqcuj8=
+github.com/gildas/go-core v0.7.1 h1:Aoo7rL3Ddz+6FNbgBPveaqzAQqlHlEEResdBnpWfPbc=
+github.com/gildas/go-core v0.7.1/go.mod h1:dRR4XqKMoMdTGaF6F6We5MxGTX+d4WrFTxtSctqcuj8=
 github.com/gildas/go-errors v0.4.0 h1:pJ5km8sKrOm5MQd/0g+y4pSKI38YBwPs5NkwSsU8bkM=
 github.com/gildas/go-errors v0.4.0/go.mod h1:a05AfO2MLgb8OTPj5l/HZRrBhfjxnwWyEKXgyeoKjtg=
 github.com/gildas/go-flags v0.6.1 h1:g482R3YM2lUfgEjwkTlThKFPI4lx5fLMxRk6TxI1fFA=
