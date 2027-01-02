@@ -107,22 +107,31 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Protect existing Windows archives
+      - name: Install Windows archive tools
+        run: sudo apt-get update && sudo apt-get install -y p7zip-full
+
+      # The published Chocolatey package contains the checksums of the Windows archives.
+      # Builds are not reproducible, so a re-run must keep the archives that are already published.
+      - name: Reuse the published Windows archives
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          revision() { 7z e -so "$1" | grep -ao 'vcs\.revision=[0-9a-f]*' | sort -u; }
+
+          mkdir -p published
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
             assets=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name')
-            mkdir -p existing
-            for archive in dist/*-windows-*.7z; do
+            for archive in dist/*-windows-*; do
               name=${archive##*/}
               if grep -Fxq -- "$name" <<< "$assets"; then
-                gh release download "$GITHUB_REF_NAME" --pattern "$name" --dir existing
-                if ! cmp -s "$archive" "existing/$name"; then
-                  echo "::error::Existing release asset $name differs; replacing it could invalidate a published Chocolatey package"
+                gh release download "$GITHUB_REF_NAME" --pattern "$name" --dir published
+                built=$(revision "$archive")
+                if [[ -z "$built" || "$built" != "$(revision "published/$name")" ]]; then
+                  echo "::error::Published asset $name was not built from this commit; replacing it could invalidate a published Chocolatey package"
                   exit 1
                 fi
+                cp -- "published/$name" "$archive"
               fi
             done
           fi
@@ -136,7 +145,12 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+            # Do not upload the published Windows archives again: --clobber deletes an asset before replacing it
+            files=()
+            for file in dist/*; do
+              [[ -e "published/${file##*/}" ]] || files+=("$file")
+            done
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
           else
             gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
           fi
@@ -162,11 +176,12 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: bitbucket-cli-windows-*
-          path: bin
-          merge-multiple: true
+      # Use the archives from the release, as the ones built by this run can be different
+      - name: Download the published Windows archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release download "$GITHUB_REF_NAME" --pattern '*-windows-*.7z' --dir bin
 
       - name: Build Chocolatey package
         run: |
